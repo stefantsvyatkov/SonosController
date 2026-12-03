@@ -396,7 +396,7 @@ class VendorIsolationTests(unittest.TestCase):
         # guard that matters is the one above, that nothing executable ships.
         self.assertIn("globalPlugins/sonosController/relay.py", names)
         self.assertIn("globalPlugins/sonosController/relay_urls.py", names)
-        # What must never ship is the executable itself, nor its licence folder,
+        # What must never ship is the executable itself, nor its license folder,
         # which belong only to the personal build.
         self.assertFalse(any(name.startswith("globalPlugins/sonosController/bin/") for name in names))
         self.assertFalse(any(name.startswith("thirdParty/ffmpeg/") for name in names))

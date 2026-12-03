@@ -101,7 +101,7 @@ class Install(unittest.TestCase):
         root = next(iter(ffmpeg.MEMBERS.values())).split("/", 1)[0]
         with zipfile.ZipFile(path, "w") as archive:
             archive.writestr(f"{root}/bin/ffmpeg.exe", b"MZ not really ffmpeg")
-            archive.writestr(f"{root}/LICENSE", "the licence text")
+            archive.writestr(f"{root}/LICENSE", "the license text")
             archive.writestr(f"{root}/bin/ffprobe.exe", b"MZ not wanted")
         return path
 
@@ -133,7 +133,7 @@ class Install(unittest.TestCase):
         self.assertEqual(path, self.target / "ffmpeg.exe")
         self.assertEqual(path.read_bytes(), b"MZ not really ffmpeg")
         self.assertEqual((self.target / "LICENSE.txt").read_text(encoding="utf-8"),
-                         "the licence text")
+                         "the license text")
         # Only what MEMBERS asks for: ffprobe is in the archive but not wanted.
         self.assertEqual(sorted(p.name for p in self.target.iterdir()),
                          ["LICENSE.txt", "ffmpeg.exe"])
@@ -147,10 +147,10 @@ class Install(unittest.TestCase):
         self.assertFalse(self.target.exists(), "a refused download must not be installed")
         self.assertFalse(self.target.with_name(self.target.name + ".download").exists())
 
-    def test_cancelling_leaves_nothing(self):
+    def test_canceling_leaves_nothing(self):
         with self.pinned():
-            with self.assertRaises(ffmpeg.Cancelled):
-                ffmpeg.install(cancelled=lambda: True)
+            with self.assertRaises(ffmpeg.Canceled):
+                ffmpeg.install(canceled=lambda: True)
         self.assertFalse(self.target.exists())
         self.assertFalse(self.target.with_name(self.target.name + ".download").exists())
 

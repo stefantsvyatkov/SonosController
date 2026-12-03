@@ -45,13 +45,13 @@ class NetworkMessages(unittest.TestCase):
             urls.resolve_audio("https://example.com/a.mp3", get=refuse)
         self.assertIn("secure connection", str(caught.exception))
 
-    def test_cancelling_still_cancels(self):
+    def test_canceling_still_cancels(self):
         def refuse(*args, **kwargs):
             raise exceptions.SSLError("handshake failure")
 
-        with self.assertRaises(urls.Cancelled):
+        with self.assertRaises(urls.Canceled):
             urls.resolve_audio("https://example.com/a.mp3", get=refuse,
-                               cancelled=lambda: True)
+                               canceled=lambda: True)
 
 
 class LegacyTls(unittest.TestCase):

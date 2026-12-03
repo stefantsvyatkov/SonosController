@@ -1,7 +1,7 @@
 """Fake NVDA modules, faithful enough to run the add-on unmodified.
 
 Only the surface the add-on actually touches is implemented.  Where NVDA's
-behaviour matters for a bug (gesture normalisation, the order in which
+behavior matters for a bug (gesture normalization, the order in which
 ``decide_executeGesture`` runs relative to script lookup, Win32 control key
 handling) it is reproduced rather than simplified.
 """
@@ -176,7 +176,7 @@ def build_speech(spoken):
     """NVDA's ``speech`` as far as the add-on and the emulator use it.
 
     As in NVDA (speech/speech.py), nothing is spoken while the mode is off, and
-    cancelling then stops nothing.  A cancel that would stop speech is written
+    canceling then stops nothing.  A cancel that would stop speech is written
     into the transcript as ``<cut>``.
     """
     module = types.ModuleType("speech")

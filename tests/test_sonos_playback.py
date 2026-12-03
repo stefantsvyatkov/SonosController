@@ -38,10 +38,10 @@ class PlaybackConfirmationTests(unittest.TestCase):
         player.play.assert_not_called()
 
     def test_cancel_after_selection_does_not_play(self):
-        cancelled = [False]
+        canceled = [False]
         player = SimpleNamespace(play=Mock())
-        def select(): cancelled[0] = True
-        self.assertFalse(select_and_play(player, select, lambda: True, lambda: cancelled[0]))
+        def select(): canceled[0] = True
+        self.assertFalse(select_and_play(player, select, lambda: True, lambda: canceled[0]))
         player.play.assert_not_called()
 
     def test_sonos_flags_change_but_station_and_account_still_match(self):

@@ -6,7 +6,7 @@ need. Everything about building and testing is here.
 
 The guide has the look every app's documentation shares (the owner, 25 November 2026; BST Radio's
 `Windows\shared\README.md`, "Documentation pages"): `color-scheme: light dark`, so it follows Windows' light or dark
-theme, Verdana at 1.2rem, centred headings, and no colour or background of its own.
+theme, Verdana at 1.2rem, centered headings, and no color or background of its own.
 
 ## Layout
 
@@ -25,7 +25,7 @@ theme, Verdana at 1.2rem, centred headings, and no colour or background of its o
 
 ```bash
 python -m unittest discover -s tests -v   # everything, no hardware needed
-python tools/harness/scenarios.py         # walk through the behaviour as speech
+python tools/harness/scenarios.py         # walk through the behavior as speech
 python tools/build.py                     # build/sonosController-<version>.nvda-addon
 ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.toml
 ```
@@ -47,7 +47,7 @@ matches `manifest.ini`. Restart NVDA after updating the checkout, and do not ins
 - Commit messages are one short line in the imperative, with no body and no trailer.
 - The layer's keys are fixed; there is no NVDA settings panel.
 
-## Settled behaviour
+## Settled behavior
 
 These came from use with a screen reader. Do not change them without asking.
 
@@ -106,10 +106,10 @@ in `tests/test_vendor_isolation.py` guard it now:
 
 ## FFmpeg
 
-The package ships no executable: a binary inside an add-on brings its licence obligations along, and the store has
+The package ships no executable: a binary inside an add-on brings its license obligations along, and the store has
 no reason to trust one. `ffmpeg.py` looks for an FFmpeg the machine has (the `ffmpegPath` setting, then PATH, then a
 copy downloaded earlier) and, failing that, downloads the pinned official Windows build into NVDA's configuration
-folder, checked against its SHA-256 before anything is unpacked. Only `ffmpeg.exe` and its licence are kept, and a
+folder, checked against its SHA-256 before anything is unpacked. Only `ffmpeg.exe` and its license are kept, and a
 candidate must identify itself as FFmpeg before it is used.
 
 Nothing is fetched until the user says yes. `relayhooks.py` raises `NeedsFFmpeg` when a speaker refuses a stream
@@ -196,7 +196,7 @@ as local files do; without it the add-on says so after `EVENT_WAIT`. URL playbac
 `util.Played`, a str that also carries the stream's name (`name`, since `title` is a str method), taken from
 `icy-name` or the playlist; that is the name a history entry gets.
 
-`menus.EntryList` is the shared list behaviour (move, remove, rename); `Favorites` adds the Sonos section and
+`menus.EntryList` is the shared list behavior (move, remove, rename); `Favorites` adds the Sonos section and
 `History` is the plain list. The worker asks on the main thread (`_confirmRemove`, `_askRename`) and acts on the
 answer as `menuDeleteConfirmed` / `menuRenamed`, by entry key rather than position.
 
@@ -210,9 +210,9 @@ library.
 tools/harness/
   session.py           the emulator: boots the add-on, presses keys, collects speech
   nvda.py              fake config / ui / inputCore / scriptHandler / logHandler
-  fakewx.py            fake wx that models Win32 control keyboard behaviour
+  fakewx.py            fake wx that models Win32 control keyboard behavior
   sonos.py             simulated speakers, groups, favorites, alarms, transport; product_household()
-  scenarios.py         runnable walk-throughs of the behaviour
+  scenarios.py         runnable walk-throughs of the behavior
 ```
 
 ```python
@@ -283,7 +283,7 @@ add-on and real key presses.
 .\sandbox\Run-Sandbox.ps1 -Stop
 ```
 
-The first run starts the sandbox and leaves it open; later runs reuse it. It starts minimised, without taking the
+The first run starts the sandbox and leaves it open; later runs reuse it. It starts minimized, without taking the
 focus, and the agent mutes every playback device of the sandbox before each run; a run whose devices cannot all be
 muted does not start. Windows Sandbox runs one instance at a time, so `-Stop` when finished.
 

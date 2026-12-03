@@ -47,7 +47,7 @@ class Mode:
     keeps: frozenset = frozenset()
 
     def gestures(self):
-        """Every gesture this mode accepts, as raw (un-normalised) identifiers."""
+        """Every gesture this mode accepts, as raw (un-normalized) identifiers."""
         wanted = set(self.actions) | set(self.keeps)
         allowed = {key for key, action in KEYS.items() if action in wanted}
         allowed.add(self.shortcut)

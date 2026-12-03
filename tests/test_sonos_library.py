@@ -1,6 +1,6 @@
 """Local favorites and the history (F, Shift+F, H, Delete and F2), through the emulator.
 
-The owner's polls of 10 and 11 November 2026 set the behaviour: F has two
+The owner's polls of 10 and 11 November 2026 set the behavior: F has two
 sections, Sonos favorites and Local favorites, switched with Left and Right;
 Shift+F adds what the add-on is playing to Local favorites and what the Sonos app
 started to Sonos favorites, and in the history the selected entry; Delete asks
@@ -32,7 +32,7 @@ class Relay:
         self.names = names
         self.calls = []
 
-    def play_url(self, player, url, cancelled, progress, addresses=()):
+    def play_url(self, player, url, canceled, progress, addresses=()):
         self.calls.append(url)
         player.play_uri(url, meta="", start=True)
         name = self.names.get(url, url)
@@ -90,7 +90,7 @@ class Adding(LibraryTest):
         self.addCleanup(shutil.rmtree, folder, True)
         localfiles = sys.modules[self.session.package.__name__ + ".localfiles"]
 
-        def play(player, selection, cancelled=lambda: False):
+        def play(player, selection, canceled=lambda: False):
             # The speaker plays the add-on's files from this computer, through its queue.
             player = player.group.coordinator
             address = localfiles.local_address(player)

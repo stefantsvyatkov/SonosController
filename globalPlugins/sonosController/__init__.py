@@ -57,7 +57,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     # Input gestures dialog.
     scriptCategory = _("Sonos Controller")
 
-    #: Gestures accepted in the main layer, normalised once at class level.
+    #: Gestures accepted in the main layer, normalized once at class level.
     _mainGestures = _normalize(key for key, action in KEYS.items()
                                if action not in MODE_ONLY)
     _modeGestures = {name: _normalize(mode.gestures()) for name, mode in MODES.items()}
@@ -203,7 +203,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if not self.closed:
             config.conf[CONFIG_SECTION]["knownAddresses"] = ",".join(addresses)
 
-    def _cancelled(self, generation):
+    def _canceled(self, generation):
         """A single cancellation test shared by every long worker operation."""
         return lambda: generation != self.generation or self.stop.is_set()
 
@@ -223,7 +223,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 action, payload = action
             if generation != self.generation:
                 continue
-            cancelled = self._cancelled(generation)
+            canceled = self._canceled(generation)
             message = None
             try:
                 if controller is None:
@@ -275,10 +275,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                                     if entry["kind"] == "url":
                                         # Kept so that an FFmpeg download can replay it.
                                         payload = (player, entry["url"], entry["title"])
-                                    message = self._playEntry(controller, player, entry, cancelled, generation)
+                                    message = self._playEntry(controller, player, entry, canceled, generation)
                                 else:
                                     self.relay.stop()
-                                    message = play_favorite(player, entry, cancelled)
+                                    message = play_favorite(player, entry, canceled)
                                     if message:
                                         self._record(player, sonos_entry(entry.title, favorite_uri(entry)))
                         elif action in ("menuLeft", "menuRight") and isinstance(menu, Favorites):
@@ -335,7 +335,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 elif action == "localPlay":
                     player, selection = payload
                     self.relay.stop()
-                    message = self.localFiles.play(player, selection, cancelled)
+                    message = self.localFiles.play(player, selection, canceled)
                     if message:
                         self._record(player, files_entry(selection["path"], selection.get("recursive")))
                 elif action == "urlStart":
@@ -347,7 +347,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     if not valid_url(url):
                         raise RuntimeError(_("Enter an HTTP or HTTPS audio URL."))
                     message = self._playEntry(controller, urlPlayer, url_entry(url, "".join(payload[2:])),
-                                              cancelled, generation)
+                                              canceled, generation)
                 elif action in ("settingsStart", "playbackSettingsStart"):
                     settings = (PlaybackSettings(controller) if action == "playbackSettingsStart"
                                 else Settings(controller))
@@ -365,11 +365,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     else:
                         message = settings.adjust(1 if action == "settingsRight" else -1)
                 elif action == "groupStart":
-                    grouping = Grouping(controller, self._roomCancel(cancelled))
+                    grouping = Grouping(controller, self._roomCancel(canceled))
                     message = _("Group. {rooms}. Press Space to select, Enter to apply.").format(
                         rooms=grouping.describe())
                 elif action.startswith("group"):
-                    if grouping is None or grouping.cancelled():
+                    if grouping is None or grouping.canceled():
                         continue
                     if action == "groupCommit":
                         message = grouping.commit()
@@ -380,14 +380,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     else:
                         message = grouping.move(1 if action == "groupRight" else -1)
                 elif action == "breakUp":
-                    message = break_up(controller, cancelled)
+                    message = break_up(controller, canceled)
                 elif action == "addFavorite":
                     message = self._addPlaying(controller.current().coordinator)
                 elif action == "transferStart":
-                    transfer = Transfer(controller, self._roomCancel(cancelled))
+                    transfer = Transfer(controller, self._roomCancel(canceled))
                     message = transfer.describe()
                 elif action.startswith("transfer"):
-                    if transfer is None or transfer.cancelled():
+                    if transfer is None or transfer.canceled():
                         continue
                     if action == "transferCommit":
                         message = transfer.commit()
@@ -443,12 +443,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             elif message:
                 wx.CallAfter(self._announce, generation, message)
 
-    def _playEntry(self, controller, player, entry, cancelled, generation):
+    def _playEntry(self, controller, player, entry, canceled, generation):
         """Play an address, file, folder or Sonos favorite the add-on keeps, then remember it."""
         kind = entry["kind"]
         if kind == "url":
             message = self.relay.play_url(
-                player.group.coordinator, entry["url"], cancelled,
+                player.group.coordinator, entry["url"], canceled,
                 lambda text: wx.CallAfter(self._announce, generation, text),
                 [room.ip_address for room in controller.rooms])
             if message and entry["title"] == entry["url"]:
@@ -456,11 +456,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         elif kind == "files":
             self.relay.stop()
             message = self.localFiles.play(
-                player, {"path": entry["path"], "recursive": entry.get("recursive", False)}, cancelled)
+                player, {"path": entry["path"], "recursive": entry.get("recursive", False)}, canceled)
         else:
             favorite = find_favorite(player, entry["uri"])
             self.relay.stop()
-            message = play_favorite(player, favorite, cancelled)
+            message = play_favorite(player, favorite, canceled)
         if message:
             self._record(player, entry)
         return message
@@ -503,10 +503,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             return _("Added {title} to Local favorites.").format(title=entry["title"])
         return _("{title} is already in Local favorites.").format(title=entry["title"])
 
-    def _roomCancel(self, cancelled):
+    def _roomCancel(self, canceled):
         """Grouping and transfer also stop when the user presses Escape."""
         token = self.transferCancel
-        return lambda: token.is_set() or cancelled()
+        return lambda: token.is_set() or canceled()
 
     def _finishMode(self, generation):
         if generation == self.generation:
@@ -595,7 +595,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self._drain()
         self._unbind()
         wx.CallAfter(self._say,
-                     _("Cancelling... Sonos off.") if wasRoomMode else _("Sonos off."))
+                     _("Canceling... Sonos off.") if wasRoomMode else _("Sonos off."))
 
     # -- main layer commands ---------------------------------------------
 
@@ -848,7 +848,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         from . import ffmpeg
         import gui
         total_mb = ffmpeg.size_mb()
-        cancelled = threading.Event()
+        canceled = threading.Event()
         gui.mainFrame.prePopup()
         progress = wx.GenericProgressDialog(
             _("Downloading FFmpeg"),
@@ -858,13 +858,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         shown = [-1]
 
         def update(percent, done_mb):
-            if cancelled.is_set():
+            if canceled.is_set():
                 return
             going, _skip = progress.Update(
                 min(percent, 99),
                 _("Downloaded {done} of {total} MB").format(done=done_mb, total=total_mb))
             if not going:
-                cancelled.set()
+                canceled.set()
 
         def onProgress(done, total):
             percent = done * 100 // max(total, 1)
@@ -884,7 +884,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 if payload is not None and generation == self.generation:
                     self._enqueue(("urlPlay", payload))
                 return
-            if isinstance(error, ffmpeg.Cancelled):
+            if isinstance(error, ffmpeg.Canceled):
                 self._stay(generation)
             else:
                 self._announce(generation, _("Could not install FFmpeg: {error}")
@@ -893,9 +893,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         def work():
             error = None
             try:
-                ffmpeg.install(onProgress, cancelled.is_set)
+                ffmpeg.install(onProgress, canceled.is_set)
             except Exception as failure:
-                if not isinstance(failure, ffmpeg.Cancelled):
+                if not isinstance(failure, ffmpeg.Canceled):
                     log.exception("Installing FFmpeg failed")
                 error = failure
             wx.CallAfter(finished, error)

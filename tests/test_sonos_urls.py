@@ -94,7 +94,7 @@ class UrlTests(unittest.TestCase):
 
     def test_cancel_does_not_touch_speaker(self):
         player = Player()
-        self.assertEqual(urls.play_url(player, 'http://example.com/live', cancelled=lambda: True), '')
+        self.assertEqual(urls.play_url(player, 'http://example.com/live', canceled=lambda: True), '')
         self.assertEqual(player.calls, [])
 
     def test_changed_source_is_not_success(self):

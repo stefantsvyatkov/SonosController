@@ -4,7 +4,7 @@ from .i18n import _
 from .relay import fallback_modes
 from .urls import (
     AudioSource,
-    Cancelled,
+    Canceled,
     _confirmed_start,
     _direct,
     _raise_direct_error,
@@ -28,12 +28,12 @@ def fallback_allowed(error):
     return code in ("703", "704", "714", "716", "737", "738", "739") or str(error) in FORMAT_REFUSALS
 
 
-def play_url(player, url, cancelled=lambda: False, progress=lambda message: None,
+def play_url(player, url, canceled=lambda: False, progress=lambda message: None,
              relay=None, relay_clients=()):
     """Try Sonos directly, then the isolated remux and transcode stages."""
     try:
-        source = resolve_audio(url, cancelled=cancelled)
-        if cancelled():
+        source = resolve_audio(url, canceled=canceled)
+        if canceled():
             return ""
         player = player.group.coordinator
         if relay is not None:
@@ -43,9 +43,9 @@ def play_url(player, url, cancelled=lambda: False, progress=lambda message: None
             direct_error = RuntimeError(_("Direct Sonos URL playback does not support Opus."))
         else:
             try:
-                if _direct(player, source, cancelled, progress):
+                if _direct(player, source, canceled, progress):
                     return Played(_("Playing {title}").format(title=source.title), source.title)
-            except Cancelled:
+            except Canceled:
                 return ""
             except Exception as error:
                 direct_error = error
@@ -56,20 +56,20 @@ def play_url(player, url, cancelled=lambda: False, progress=lambda message: None
         for mode in fallback_modes(source):
             session = None
             try:
-                if cancelled():
-                    raise Cancelled()
+                if canceled():
+                    raise Canceled()
                 session = relay.start(player, source, mode, relay_clients)
                 local_source = AudioSource(session.url, "radio", session.content_type, source.title)
                 _confirmed_start(
                     player,
                     session.url,
                     metadata(local_source, session.url),
-                    cancelled,
+                    canceled,
                     progress,
                     session.failed.is_set,
                 )
                 return Played(_("Playing {title}").format(title=source.title), source.title)
-            except Cancelled:
+            except Canceled:
                 if session is not None:
                     relay.stop(session)
                 return ""
@@ -82,5 +82,5 @@ def play_url(player, url, cancelled=lambda: False, progress=lambda message: None
                         raise RuntimeError(_(
                             "Local conversion could not be reached. Check firewall access for NVDA.")) from error
         raise RuntimeError(_("Local conversion could not start.")) from last_error
-    except Cancelled:
+    except Canceled:
         return ""

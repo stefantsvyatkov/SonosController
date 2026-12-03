@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Adapted from the TikTok Live Reader add-on's sandbox\Run-Sandbox.ps1. The first run starts
-    Windows Sandbox minimised without taking the focus, with SandboxAgent.ps1 as its logon command;
+    Windows Sandbox minimized without taking the focus, with SandboxAgent.ps1 as its logon command;
     later runs reuse it. What is staged is the built package, unpacked, so a run exercises exactly
     what would be published - with the simulated household behind it, because the sandbox's network
     is behind its own virtual switch and cannot reach the speakers on the house network.
@@ -162,13 +162,13 @@ public static extern bool IsIconic(System.IntPtr window);
         foreach ($session in Get-Process -Name "WindowsSandboxRemoteSession", "WindowsSandboxClient" -ErrorAction SilentlyContinue) {
             $window = $session.MainWindowHandle
             if ($window -ne [IntPtr]::Zero -and -not [SonosSandbox.Native]::IsIconic($window)) {
-                # 7 is SW_SHOWMINNOACTIVE: minimised, and the focus stays where it was.
+                # 7 is SW_SHOWMINNOACTIVE: minimized, and the focus stays where it was.
                 [SonosSandbox.Native]::ShowWindowAsync($window, 7) | Out-Null
             }
         }
     }
 
-    Write-Host "Starting Windows Sandbox (minimised; it stays open for later runs)..."
+    Write-Host "Starting Windows Sandbox (minimized; it stays open for later runs)..."
     Start-Process -FilePath $sandboxExe -ArgumentList "`"$configurationPath`""
     $deadline = (Get-Date).AddMinutes(4)
     while (-not (Test-AgentAlive)) {

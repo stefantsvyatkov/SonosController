@@ -17,7 +17,7 @@ class TransferTests(unittest.TestCase):
         Group(self.source)
         Group(self.target)
         self.controller = backend.Controller(lambda **kw: [self.source, self.target])
-        self.cancelled = False
+        self.canceled = False
         self.calls = []
         def join(source):
             self.calls.append("join")
@@ -35,7 +35,7 @@ class TransferTests(unittest.TestCase):
         self.target.unjoin = target_unjoin
 
     def transfer(self):
-        return module.Transfer(self.controller, lambda: self.cancelled)
+        return module.Transfer(self.controller, lambda: self.canceled)
 
     def test_open_reuses_discovered_rooms(self):
         self.controller.refresh()
@@ -52,8 +52,8 @@ class TransferTests(unittest.TestCase):
 
     def test_cancel_before_commit(self):
         transfer = self.transfer()
-        self.cancelled = True
-        self.assertIn("cancelled", transfer.commit())
+        self.canceled = True
+        self.assertIn("canceled", transfer.commit())
         self.assertEqual(self.calls, [])
 
     def test_cancel_after_join_rolls_back(self):
@@ -61,9 +61,9 @@ class TransferTests(unittest.TestCase):
         join = self.target.join
         def cancel_after_join(source):
             join(source)
-            self.cancelled = True
+            self.canceled = True
         self.target.join = cancel_after_join
-        self.assertIn("cancelled", transfer.commit())
+        self.assertIn("canceled", transfer.commit())
         self.assertEqual(self.calls, ["join", "target unjoin"])
         self.assertEqual(self.target.volume, 13)
 

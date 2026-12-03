@@ -1,13 +1,13 @@
-"""Cancellable transfer between standalone rooms (including stereo pairs)."""
+"""Cancelable transfer between standalone rooms (including stereo pairs)."""
 
 from .i18n import _
 from .util import PLAYING
 
 
 class Transfer:
-    def __init__(self, controller, cancelled):
+    def __init__(self, controller, canceled):
         self.controller = controller
-        self.cancelled = cancelled
+        self.canceled = canceled
         self.source = controller.current().coordinator
         if len(controller.members(self.source.group)) != 1:
             raise RuntimeError(_("Select a room that is not grouped."))
@@ -36,8 +36,8 @@ class Transfer:
 
     def commit(self):
         target = self.targets[self.index]
-        if self.cancelled():
-            return _("Transfer cancelled.")
+        if self.canceled():
+            return _("Transfer canceled.")
         # Recheck eligibility immediately before changing the system.
         if (target.group.coordinator.uid != target.uid
                 or len(self.controller.members(target.group)) != 1
@@ -46,24 +46,24 @@ class Transfer:
                 or self.source.group.coordinator.uid != self.source.uid
                 or len(self.controller.members(self.source.group)) != 1):
             raise RuntimeError(_("Rooms have changed. Start the transfer again."))
-        if self.cancelled():
-            return _("Transfer cancelled.")
+        if self.canceled():
+            return _("Transfer canceled.")
         joined = False
         detached = False
         previous_volume = target.volume
         source_volume = self.source.volume
         try:
             target.volume = source_volume
-            if self.cancelled():
+            if self.canceled():
                 target.volume = previous_volume
-                return _("Transfer cancelled.")
+                return _("Transfer canceled.")
             joined = True  # A timeout can occur after the speaker applied the request.
             target.join(self.source)
-            if self.cancelled():
+            if self.canceled():
                 target.unjoin()
                 joined = False
                 target.volume = previous_volume
-                return _("Transfer cancelled.")
+                return _("Transfer canceled.")
             self.source.unjoin()
             detached = True
             self.controller.select(target.group)

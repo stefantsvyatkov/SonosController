@@ -23,7 +23,7 @@ FILE_MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "application/o
 LEGACY_CIPHERS = "DEFAULT@SECLEVEL=1"
 
 
-class Cancelled(Exception):
+class Canceled(Exception):
     pass
 
 
@@ -129,9 +129,9 @@ def clean_url(url):
 URL_SAFE = "/%:@!$&'()*+,;=-._~?[]"
 
 
-def resolve_audio(url, get=None, cancelled=lambda: False):
-    if cancelled():
-        raise Cancelled()
+def resolve_audio(url, get=None, canceled=lambda: False):
+    if canceled():
+        raise Canceled()
     owned = None
     if get is None:
         owned = get = Fetcher()
@@ -139,8 +139,8 @@ def resolve_audio(url, get=None, cancelled=lambda: False):
     budget = [10]
 
     def check():
-        if cancelled():
-            raise Cancelled()
+        if canceled():
+            raise Canceled()
         if time.monotonic() >= deadline or budget[0] <= 0:
             raise RuntimeError(_("Audio URL lookup timed out."))
 
@@ -155,7 +155,7 @@ def resolve_audio(url, get=None, cancelled=lambda: False):
             response = get(address, stream=True, allow_redirects=False, timeout=(3, 4),
                            headers={"User-Agent": "SonosController/0.1",
                                     "Accept-Encoding": "identity"})
-        except Cancelled:
+        except Canceled:
             raise
         except Exception as error:
             explanation = describe_network_error(error)
@@ -222,7 +222,7 @@ def resolve_audio(url, get=None, cancelled=lambda: False):
                 for target in entries[:8]:
                     try:
                         return resolve(target, depth + 1, visited)
-                    except Cancelled:
+                    except Canceled:
                         raise
                     except Exception as error:
                         last_error = error
@@ -289,18 +289,18 @@ def metadata(source, uri):
     return ET.tostring(root, encoding="unicode")
 
 
-def _confirmed_start(player, uri, meta, cancelled, progress, abort=None):
+def _confirmed_start(player, uri, meta, canceled, progress, abort=None):
     def matches():
         return source_identity(player.get_current_media_info().get("uri", "")) == source_identity(uri)
-    if cancelled():
-        raise Cancelled()
+    if canceled():
+        raise Canceled()
     try:
         player.play_uri(uri, meta=meta, start=False)
     except Exception as error:
         if not transient(error) or not matches():
             raise
-    if cancelled():
-        raise Cancelled()
+    if canceled():
+        raise Canceled()
     pending = None
     try:
         player.play()
@@ -309,14 +309,14 @@ def _confirmed_start(player, uri, meta, cancelled, progress, abort=None):
             raise
         pending = error
     progress(_("Starting..."))
-    # Acknowledgement of Play is not confirmation of decoding. Allow radio
+    # Acknowledgment of Play is not confirmation of decoding. Allow radio
     # buffering, and never reset the URI while the device is transitioning.
     deadline = time.monotonic() + 12
     retries = 0
     playing = 0
     while time.monotonic() < deadline:
-        if cancelled():
-            raise Cancelled()
+        if canceled():
+            raise Canceled()
         if abort is not None and abort():
             raise RuntimeError(_("Local audio fallback failed."))
         try:
@@ -337,8 +337,8 @@ def _confirmed_start(player, uri, meta, cancelled, progress, abort=None):
                     and str(getattr(pending, "error_code", "")) == "701" and retries < 2):
                 retries += 1
                 time.sleep(0.4)
-                if cancelled():
-                    raise Cancelled()
+                if canceled():
+                    raise Canceled()
                 try:
                     player.play()
                     pending = None
@@ -346,7 +346,7 @@ def _confirmed_start(player, uri, meta, cancelled, progress, abort=None):
                     if not transient(error):
                         raise
                     pending = error
-        except Cancelled:
+        except Canceled:
             raise
         except Exception as error:
             if not transient(error):
@@ -369,14 +369,14 @@ def _raise_direct_error(source, error):
     raise error
 
 
-def _direct(player, source, cancelled, progress):
+def _direct(player, source, canceled, progress):
     last_error = None
     candidates = transport_candidates(source)
     for index, uri in enumerate(candidates):
         try:
-            _confirmed_start(player, uri, metadata(source, uri), cancelled, progress)
+            _confirmed_start(player, uri, metadata(source, uri), canceled, progress)
             return True
-        except Cancelled:
+        except Canceled:
             raise
         except Exception as error:
             last_error = error
@@ -389,22 +389,22 @@ def _direct(player, source, cancelled, progress):
     return False
 
 
-def play_url(player, url, cancelled=lambda: False, progress=lambda message: None):
+def play_url(player, url, canceled=lambda: False, progress=lambda message: None):
     try:
-        source = resolve_audio(url, cancelled=cancelled)
-        if cancelled():
+        source = resolve_audio(url, canceled=canceled)
+        if canceled():
             return ""
         player = player.group.coordinator
         if source.mime == "audio/opus":
             raise RuntimeError(_("Direct Sonos URL playback does not support Opus."))
         try:
-            if _direct(player, source, cancelled, progress):
+            if _direct(player, source, canceled, progress):
                 return Played(_("Playing {title}").format(title=source.title), source.title)
-        except Cancelled:
+        except Canceled:
             return ""
         except Exception as error:
             _raise_direct_error(source, error)
         raise RuntimeError(NOT_STARTED)
-    except Cancelled:
+    except Canceled:
         return ""
 

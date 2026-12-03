@@ -83,12 +83,12 @@ class Relay:
             return self._manager
 
     # -- the layer's interface -------------------------------------------
-    def play_url(self, player, url, cancelled, progress, addresses=()):
+    def play_url(self, player, url, canceled, progress, addresses=()):
         if self.available:
             from .relay_urls import play_url as relay_play_url
-            return relay_play_url(player, url, cancelled, progress, self._relay(), addresses)
+            return relay_play_url(player, url, canceled, progress, self._relay(), addresses)
         try:
-            return _play_url(player, url, cancelled, progress)
+            return _play_url(player, url, canceled, progress)
         except Exception as error:
             # A format the speaker refuses is exactly what conversion fixes, so
             # say that it could have, rather than leaving the user guessing.

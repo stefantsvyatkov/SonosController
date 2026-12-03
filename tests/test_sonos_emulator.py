@@ -206,7 +206,7 @@ class Errors(EmulatorTest):
 
 
 class FixedDefects(EmulatorTest):
-    """Behaviour the review found wrong, now asserted the right way round."""
+    """Behavior the review found wrong, now asserted the right way round."""
 
     def test_up_arrow_in_group_mode_keeps_the_selection(self):
         session = self.layer()
@@ -587,7 +587,7 @@ class OptionalFFmpeg(EmulatorTest):
         self.assertIn("Could not install FFmpeg: the network went away", heard)
         self.assertNotIn("Playing Radio", heard)
 
-    def test_cancelling_the_download_says_nothing_further(self):
+    def test_canceling_the_download_says_nothing_further(self):
         session = self.layer()
         session.select_room("Living Room")
         self.refused(session)
@@ -595,12 +595,12 @@ class OptionalFFmpeg(EmulatorTest):
         session.responder.message_answer = session.wx.YES
         session.speech.drain()
 
-        def abandon(progress=None, cancelled=None):
-            raise ffmpeg.Cancelled()
+        def abandon(progress=None, canceled=None):
+            raise ffmpeg.Canceled()
 
         with patch.object(ffmpeg, "install", abandon):
             heard = self.play(session)
-        # The user cancelled; they know. Nothing is announced after that.
+        # The user canceled; they know. Nothing is announced after that.
         self.assertEqual([line for line in heard if "FFmpeg" in line], [])
 
 

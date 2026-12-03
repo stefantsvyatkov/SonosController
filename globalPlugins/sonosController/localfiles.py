@@ -203,12 +203,12 @@ class LocalFiles:
                 self.servers[address] = AudioServer(address)
             return self.servers[address]
 
-    def play(self, player, selection, cancelled=lambda: False):
+    def play(self, player, selection, canceled=lambda: False):
         structures = vendors.soco().data_structures
         DidlMusicTrack = structures.DidlMusicTrack
         DidlResource = structures.DidlResource
         paths = audio_files(selection["path"], selection.get("recursive", False))
-        if cancelled():
+        if canceled():
             return ""
         player = player.group.coordinator
         server = self.server_for(player)
@@ -220,22 +220,22 @@ class LocalFiles:
                 resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")]))
         added = 0
         try:
-            if cancelled():
+            if canceled():
                 return ""
             player.clear_queue()
             # AddMultipleURIsToQueue takes sixteen tracks per request, so a
             # large folder costs a handful of requests instead of one each.
             for start in range(0, len(items), QUEUE_BATCH):
-                if cancelled():
+                if canceled():
                     return ""
                 batch = items[start:start + QUEUE_BATCH]
                 player.add_multiple_to_queue(batch)
                 added += len(batch)
-            if cancelled():
+            if canceled():
                 return ""
             player.play_from_queue(0)
             for attempt in range(8):
-                if cancelled():
+                if canceled():
                     return ""
                 state = player.get_current_transport_info()
                 if state.get("current_transport_state") == "PLAYING" and server.was_requested(items[0].resources[0].uri):

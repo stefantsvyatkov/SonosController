@@ -6,7 +6,7 @@ from .i18n import _
 from .util import PLAYING
 
 # Spoken whenever a cancellation lands between two speaker requests.
-PARTIAL = _("Cancelled. Some changes may remain.")
+PARTIAL = _("Canceled. Some changes may remain.")
 
 
 def member_ids(group):
@@ -25,10 +25,10 @@ def _transient(error):
             or "Timeout" in type(error).__name__ or "ConnectionError" in type(error).__name__)
 
 
-def wait_for(cancelled, player, condition, poll=refresh):
+def wait_for(canceled, player, condition, poll=refresh):
     deadline = time.monotonic() + 6
     while time.monotonic() < deadline:
-        if cancelled():
+        if canceled():
             return False
         try:
             poll(player)
@@ -41,17 +41,17 @@ def wait_for(cancelled, player, condition, poll=refresh):
     raise RuntimeError(_("Group update could not be confirmed."))
 
 
-def change(cancelled, operation, player, condition, poll=refresh):
+def change(canceled, operation, player, condition, poll=refresh):
     try:
         operation()
     except Exception as error:
         if not _transient(error):
             raise
     # Never repeat a mutation after an ambiguous timeout; verify its effect.
-    return wait_for(cancelled, player, condition, poll)
+    return wait_for(canceled, player, condition, poll)
 
 
-def break_up(controller, cancelled):
+def break_up(controller, canceled):
     """Leave the playing room of the selected group on its own; the others stop."""
     source = controller.current().coordinator
     refresh(source)
@@ -62,10 +62,10 @@ def break_up(controller, cancelled):
     changed = False
     try:
         for room in others:
-            if cancelled():
+            if canceled():
                 return PARTIAL
             changed = True
-            if not change(cancelled, room.unjoin, source,
+            if not change(canceled, room.unjoin, source,
                           lambda: room.uid not in member_ids(source.group)):
                 return PARTIAL
     except Exception as error:
@@ -79,9 +79,9 @@ def break_up(controller, cancelled):
 
 
 class Grouping:
-    def __init__(self, controller, cancelled):
+    def __init__(self, controller, canceled):
         self.controller = controller
-        self.cancelled = cancelled
+        self.canceled = canceled
         self.source = controller.current().coordinator
         if self.source.get_current_transport_info()["current_transport_state"] not in PLAYING:
             raise RuntimeError(_("Select a room that is playing."))
@@ -97,10 +97,10 @@ class Grouping:
     refresh = staticmethod(refresh)
 
     def wait_for(self, player, condition):
-        return wait_for(self.cancelled, player, condition, self.refresh)
+        return wait_for(self.canceled, player, condition, self.refresh)
 
     def change(self, operation, player, condition):
-        return change(self.cancelled, operation, player, condition, self.refresh)
+        return change(self.canceled, operation, player, condition, self.refresh)
 
     def describe(self):
         room = self.rooms[self.index]
@@ -122,8 +122,8 @@ class Grouping:
     def commit(self):
         if not self.selected:
             raise RuntimeError(_("Select at least one room. Start grouping again."))
-        if self.cancelled():
-            return _("Grouping cancelled.")
+        if self.canceled():
+            return _("Grouping canceled.")
         self.refresh(self.source)
         if self.member_ids(self.source.group) != self.original or self.source.group.coordinator.uid != self.source.uid:
             raise RuntimeError(_("Group changed. Open grouping again."))
@@ -132,7 +132,7 @@ class Grouping:
             # Add destinations before removing any source, keeping playback alive.
             for room in self.rooms:
                 if room.uid in self.selected - self.original:
-                    if self.cancelled():
+                    if self.canceled():
                         return PARTIAL
                     changed = True
                     if not self.change(lambda: room.join(self.source), self.source,
@@ -142,7 +142,7 @@ class Grouping:
             # The coordinator leaves last so the retained rooms inherit playback.
             removed.sort(key=lambda p: p.uid == self.source.uid)
             for room in removed:
-                if self.cancelled():
+                if self.canceled():
                     return PARTIAL
                 changed = True
                 retained = next(p for p in self.rooms if p.uid in self.selected)

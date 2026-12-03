@@ -33,8 +33,8 @@ def selected_uri(player, uri, queue_position=None):
     return str(player.get_current_track_info().get("playlist_position")) == str(queue_position)
 
 
-def select_and_play(player, select, matches, cancelled=lambda: False):
-    if cancelled():
+def select_and_play(player, select, matches, canceled=lambda: False):
+    if canceled():
         return False
     try:
         select()
@@ -42,9 +42,9 @@ def select_and_play(player, select, matches, cancelled=lambda: False):
         if not transient(error):
             raise
         # An expired response is ambiguous: only continue if this exact source was selected.
-        if cancelled() or not matches():
+        if canceled() or not matches():
             raise RuntimeError(_("Could not confirm the selected source.")) from error
-    if cancelled():
+    if canceled():
         return False
     pending_error = None
     try:
@@ -55,7 +55,7 @@ def select_and_play(player, select, matches, cancelled=lambda: False):
         pending_error = error
     last_state = None
     for attempt in range(5):
-        if cancelled():
+        if canceled():
             return False
         try:
             state = player.get_current_transport_info()
@@ -67,7 +67,7 @@ def select_and_play(player, select, matches, cancelled=lambda: False):
                         and str(getattr(pending_error, "error_code", "")) == "701"
                         and state.get("current_transport_state") in ("STOPPED", "PAUSED_PLAYBACK")):
                     time.sleep(0.3)
-                    if cancelled():
+                    if canceled():
                         return False
                     try:
                         player.play()

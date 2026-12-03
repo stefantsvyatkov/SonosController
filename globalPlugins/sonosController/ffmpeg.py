@@ -1,7 +1,7 @@
 """The optional FFmpeg: found if the machine has one, downloaded if not.
 
 The add-on ships no executable.  That is what lets it be published: a binary
-inside the package would bring its licence obligations with it, and the store
+inside the package would bring its license obligations with it, and the store
 has no reason to trust an executable it cannot see the source of.  Instead the
 add-on uses an FFmpeg the machine already has, or offers to fetch the official
 Windows build once, on the first stream a speaker refuses.
@@ -48,8 +48,8 @@ MEMBERS = {
 CHUNK = 256 * 1024
 
 
-class Cancelled(Exception):
-    """Raised by :func:`install` when ``cancelled()`` asks it to stop."""
+class Canceled(Exception):
+    """Raised by :func:`install` when ``canceled()`` asks it to stop."""
 
 
 def folder():
@@ -98,7 +98,7 @@ def describe(executable, run=None):
     name, so a stray file called ffmpeg.exe cannot be launched as a decoder.
     """
     run = run or subprocess.run
-    # Normalise first: a relative path with forward slashes does not always
+    # Normalize first: a relative path with forward slashes does not always
     # start on Windows, and candidates can arrive as plain strings.
     executable = Path(executable)
     try:
@@ -157,13 +157,13 @@ def _tls():
         return ssl.create_default_context()
 
 
-def install(progress=None, cancelled=lambda: False):
+def install(progress=None, canceled=lambda: False):
     """Download, check and unpack FFmpeg; returns its path.
 
     ``progress(done, total)`` is called with the bytes downloaded so far, and
-    ``cancelled()`` returning True stops the download (:class:`Cancelled`).
+    ``canceled()`` returning True stops the download (:class:`Canceled`).
     Raises OSError or ValueError on failure.  Everything happens in a scratch
-    folder that is removed either way, so a failed or cancelled install never
+    folder that is removed either way, so a failed or canceled install never
     leaves a half-written FFmpeg behind for :func:`find` to pick up.
     """
     target = folder()
@@ -181,8 +181,8 @@ def install(progress=None, cancelled=lambda: False):
         ):
             total = int(response.headers.get("Content-Length") or SIZE)
             while True:
-                if cancelled():
-                    raise Cancelled()
+                if canceled():
+                    raise Canceled()
                 chunk = response.read(CHUNK)
                 if not chunk:
                     break

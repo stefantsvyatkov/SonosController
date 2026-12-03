@@ -277,7 +277,7 @@ class History(EntryList):
         return _("History. {entry}").format(entry=self.describe())
 
 
-def play_favorite(player, favorite, cancelled=lambda: False):
+def play_favorite(player, favorite, canceled=lambda: False):
     """Play one Sonos favorite on ``player``'s group and say how it went."""
     if not playable_favorite(favorite):
         raise RuntimeError(_("Favorite has no playable URL."))
@@ -285,7 +285,7 @@ def play_favorite(player, favorite, cancelled=lambda: False):
     uri = reference.resources[0].uri
     kind = str(getattr(reference, "item_class", "")).lower()
     player = player.group.coordinator
-    if cancelled():
+    if canceled():
         return ""
     broadcast = ("broadcast" in kind or uri.startswith(
         ("x-sonosapi-stream:", "x-sonosapi-radio:", "x-rincon-mp3radio:", "http:", "https:")))
@@ -304,7 +304,7 @@ def play_favorite(player, favorite, cancelled=lambda: False):
 
         def matches():
             return selected_uri(player, uri, position)
-    result = select_and_play(player, select, matches, cancelled)
+    result = select_and_play(player, select, matches, canceled)
     if result == "starting":
         return _("Starting {title}").format(title=favorite.title)
     if result:

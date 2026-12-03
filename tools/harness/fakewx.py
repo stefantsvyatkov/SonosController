@@ -1,8 +1,8 @@
-"""A fake ``wx`` that models Win32 control keyboard behaviour.
+"""A fake ``wx`` that models Win32 control keyboard behavior.
 
 The point is not to draw anything but to reproduce what a keyboard user
 experiences.  In particular the arrow-key direction of each control follows
-the documented Win32 behaviour, including the horizontal trackbar, where
+the documented Win32 behavior, including the horizontal trackbar, where
 Up/Left *decrease* and Down/Right *increase*.
 """
 
@@ -95,7 +95,7 @@ class Size:
 
 
 class Window:
-    """Common behaviour: identity, visibility, accessible name, key handling."""
+    """Common behavior: identity, visibility, accessible name, key handling."""
 
     role = "control"
     focusable = True
@@ -591,10 +591,10 @@ class Dialog(Window):
     def Layout(self):
         pass
 
-    def CentreOnParent(self, direction=0):
+    def CenterOnParent(self, direction=0):
         pass
 
-    def Centre(self, direction=0):
+    def Center(self, direction=0):
         pass
 
     def EndModal(self, code):

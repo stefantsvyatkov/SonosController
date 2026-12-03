@@ -1,6 +1,6 @@
 """Reproductions of the findings from the code review, run in the emulator.
 
-Each scenario prints what a user would hear, so the behaviour can be judged
+Each scenario prints what a user would hear, so the behavior can be judged
 directly rather than inferred from the code.  Run with::
 
     python tools/harness/scenarios.py [name ...]

@@ -82,9 +82,9 @@ class FocusReturn(LibraryTest):
 
     def test_speech_comes_back_without_a_focus_event(self):
         self.rename()
-        cancelled = []
+        canceled = []
         obj = types.SimpleNamespace(processID=-1)
-        self.session.plugin.event_foreground(obj, lambda: cancelled.append(True))
+        self.session.plugin.event_foreground(obj, lambda: canceled.append(True))
         self.session.settle()
         self.assertEqual(self.mode(), self.session.speech_module.SpeechMode.talk)
         self.assertEqual(self.press("kb:downArrow"), "Morning, 1 of 1")

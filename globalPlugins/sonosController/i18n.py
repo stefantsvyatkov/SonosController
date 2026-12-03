@@ -1,6 +1,6 @@
 """Translation setup, kept in one place.
 
-Every module imports ``_`` from here, so NVDA's gettext catalogue is installed
+Every module imports ``_`` from here, so NVDA's gettext catalog is installed
 exactly once and the add-on still imports outside NVDA (tests, tooling).  The
 shipped interface is English; wrapping the strings only makes a translation
 possible later without touching the code again.
@@ -14,7 +14,7 @@ except ImportError:  # running outside NVDA
     addonHandler = None
 
 if addonHandler is not None:
-    # Installs ``_`` into this module's namespace for the add-on's catalogue.
+    # Installs ``_`` into this module's namespace for the add-on's catalog.
     addonHandler.initTranslation()
 
 if "_" not in globals():

@@ -11,7 +11,7 @@ add-on.  An entry is a plain dict:
   in the history: the Sonos favorites themselves belong to the Sonos app.
 
 History entries also keep ``media``, the URI the speaker reported once playback
-had started, which is how Shift+F recognises what the add-on is playing.
+had started, which is how Shift+F recognizes what the add-on is playing.
 """
 
 import json

@@ -12,7 +12,7 @@ class GroupingTests(unittest.TestCase):
         self.a, self.b, self.c = [Player(uid, uid) for uid in ("A", "B", "C")]
         self.rooms = [self.a, self.b, self.c]
         self.calls = []
-        self.cancelled = False
+        self.canceled = False
         for room in self.rooms:
             Group(room)
             room.join = lambda source, room=room: self.join(room, source)
@@ -31,7 +31,7 @@ class GroupingTests(unittest.TestCase):
         Group(room)
 
     def session(self):
-        return module.Grouping(self.controller, lambda: self.cancelled)
+        return module.Grouping(self.controller, lambda: self.canceled)
 
     def test_open_reuses_discovered_rooms(self):
         self.controller.refresh()
@@ -71,8 +71,8 @@ class GroupingTests(unittest.TestCase):
     def test_cancel_before_commit(self):
         session = self.session()
         session.selected.add("B")
-        self.cancelled = True
-        self.assertIn("cancelled", session.commit())
+        self.canceled = True
+        self.assertIn("canceled", session.commit())
         self.assertEqual(self.calls, [])
 
     def test_cancel_between_mutations(self):
@@ -80,7 +80,7 @@ class GroupingTests(unittest.TestCase):
         session.selected = {"B", "C"}
         def join_then_cancel(source):
             self.join(self.b, source)
-            self.cancelled = True
+            self.canceled = True
         self.b.join = join_then_cancel
         self.assertIn("Some changes", session.commit())
         self.assertEqual(self.calls, [("join", "B")])
@@ -170,8 +170,8 @@ class BreakUpTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "may still be grouped"):
             module.break_up(self.controller, lambda: False)
 
-    def test_cancelling_stops_before_the_next_room(self):
+    def test_canceling_stops_before_the_next_room(self):
         Group(self.a, self.b, self.c)
-        self.b.unjoin = lambda: (self.unjoin(self.b), setattr(self, "cancelled", True))
-        self.assertEqual(module.break_up(self.controller, lambda: self.cancelled), module.PARTIAL)
+        self.b.unjoin = lambda: (self.unjoin(self.b), setattr(self, "canceled", True))
+        self.assertEqual(module.break_up(self.controller, lambda: self.canceled), module.PARTIAL)
         self.assertEqual(self.calls, [("unjoin", "B")])

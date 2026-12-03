@@ -154,7 +154,7 @@ class AlarmDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.onSave, id=wx.ID_OK)
         self.updateFields()
         self.SetMinSize((520, self.GetSize().height))
-        self.CentreOnParent()
+        self.CenterOnParent()
         self.controls["timeHour"].SetFocus()
 
     def source_id(self):
@@ -233,7 +233,7 @@ class LocalFilesDialog(wx.Dialog):
         self.FindWindowById(wx.ID_OK).SetLabel(_("Play"))
         self.SetSizerAndFit(outer)
         self.SetMinSize((460, self.GetSize().height))
-        self.CentreOnParent()
+        self.CenterOnParent()
         self.Bind(wx.EVT_BUTTON, self.onPlay, id=wx.ID_OK)
         self.kind.SetFocus()
 
