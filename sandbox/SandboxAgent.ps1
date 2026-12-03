@@ -188,14 +188,24 @@ while ($true) {
         }
 
         # A fresh NVDA configuration per run: no welcome dialog, update check or usage
-        # question, the silent synthesizer, and the add-on installed by copying it into
-        # the add-ons folder.
+        # question, BST Radio's speechLog synthesizer from the scratchpad (it logs what is
+        # cut off; the silent one if it was not staged), and the add-on installed by
+        # copying it into the add-ons folder.
         $config = Join-Path $work "$id\config"
         New-Item -ItemType Directory -Force -Path $config | Out-Null
+        $synth = "silence"
+        $speechLog = Join-Path $stage "nvda-synth\speechLog.py"
+        if (Test-Path $speechLog) {
+            $drivers = Join-Path $config "scratchpad\synthDrivers"
+            New-Item -ItemType Directory -Force -Path $drivers | Out-Null
+            Copy-Item $speechLog $drivers
+            $synth = "speechLog"
+        }
         Set-Content -Path (Join-Path $config "nvda.ini") -Encoding UTF8 -Value @(
             "[general]", "language = en", "showWelcomeDialogAtStartup = False", "playStartAndExitSounds = False",
             "[update]", "autoCheck = False", "startupNotification = False", "allowUsageStats = False", "askedAllowUsageStats = True",
-            "[speech]", "synth = silence")
+            "[speech]", "synth = $synth",
+            "[development]", "enableScratchpadDir = True")
         $addon = Join-Path $config "addons\sonosController"
         Copy-Item (Join-Path $stage "addon") $addon -Recurse
         Add-SimulatedHousehold $addon

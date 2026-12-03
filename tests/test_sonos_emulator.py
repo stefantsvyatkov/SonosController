@@ -425,13 +425,15 @@ class FixedDefects(EmulatorTest):
             while repeat.GetStringSelection() != "Selected days":
                 dialog.press("down")
             self.assertIn("Days", [c.GetName() for c in dialog.tab_order()])
+            during.extend(session.speech[before:])
             return False
 
+        during = []
         session.on_dialog(inspect)
         before = len(session.speech)
-        session.press("kb:enter")
-        self.assertEqual(session.speech[before:], [],
-                         f"the dialog spoke: {session.speech[before:]}")
+        # Escape then says where the user is back, the alarm.
+        self.assertEqual(session.press("kb:enter"), ["07:30, Living Room, on, Weekdays"])
+        self.assertEqual(during, [], f"the dialog spoke: {during}")
 
 
 class PageKeys(EmulatorTest):

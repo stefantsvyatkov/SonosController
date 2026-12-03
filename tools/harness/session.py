@@ -1,6 +1,7 @@
 """The emulator: boots the real add-on against fake NVDA and a simulated household."""
 
 import importlib
+import os
 import queue
 import shutil
 import types
@@ -91,6 +92,7 @@ class Session:
         modules["globalVars"].appArgs.secure = secure
         self.responder = self.wx.responder
         self.inputCore = modules["inputCore"]
+        self.speech_module = modules["speech"]
 
         self.config_dir = Path(modules["NVDAState"].WritePaths.configDir)
         for name, module in modules.items():
@@ -219,6 +221,29 @@ class Session:
                 self.speech.append(f"<blocked: {key}>")
             if settle:
                 self.settle()
+        return self.speech.drain()
+
+    def return_focus(self, ancestor="Desktop list", focus="Recycle Bin not selected 1 of 4",
+                     own=False):
+        """Give the focus back to the window behind, as Windows does when a dialog closes.
+
+        NVDA handles it as one gainFocus: the foreground event, whose own handler
+        stops all speech, the ancestors the focus enters, then the focus; the
+        add-on's handler for each runs first.  ``own`` makes it a window of
+        NVDA's own process.  Returns what was spoken.
+        """
+        obj = types.SimpleNamespace(processID=os.getpid() if own else os.getpid() + 1)
+        speech = self.speech_module
+        steps = (("foreground", speech.cancelSpeech),
+                 ("focusEntered", lambda: speech.speakMessage(ancestor)),
+                 ("gainFocus", lambda: speech.speakMessage(focus)))
+        for name, nvda_handler in steps:
+            handler = getattr(self.plugin, f"event_{name}", None)
+            if handler is None:
+                nvda_handler()
+            else:
+                handler(obj, nvda_handler)
+        self.settle()
         return self.speech.drain()
 
     def say(self, *keys):

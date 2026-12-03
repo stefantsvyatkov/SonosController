@@ -72,6 +72,13 @@ These came from use with a screen reader. Do not change them without asking.
   Sonos favorites editable by the poll of that evening).
 - Speaker settings name the speaker once, when the selection reaches it, and never twice ("Move 2, Sonos Move 2").
 - Long messages and the voice announcements stay.
+- When one of the add-on's dialogs closes in the layer, the add-on says its result and NVDA nothing of the window
+  the focus goes back to: while the user is still in the layer, nothing else is worth saying. Escape or No says where
+  the user is back: the entry, the alarm, or "Sonos" after U and Control+F (the owner's polls, 3 December 2026).
+  NVDA's foreground handler stops all speech, and it cut the result 35 to 100 ms in. So `event_foreground`,
+  `event_focusEntered` and `event_gainFocus` run NVDA's own handlers for that return with the speech mode off
+  (`speech.cancelSpeech` and `speak` do nothing then), for `RETURN_WINDOW` after the dialog and only for windows
+  outside NVDA's process; braille still follows the focus.
 
 ## Dependencies
 
@@ -247,6 +254,10 @@ not the vendored SoCo's, which is what keeps a SoCo update honest.
 Each `Session` gets its own NVDA configuration folder (`session.config_dir`, a fake `NVDAState`), removed on
 `close()`, so the library file a test writes never outlives it; `tests/test_sonos_library.py` reads it back.
 
+`session.return_focus()` gives the focus back to the window behind a dialog the way NVDA handles it: the foreground
+event, whose handler stops speech (written `<cut>` in the transcript), the ancestors, then the focus, each through the
+add-on's handler first. The fake `speech` module says nothing while the speech mode is off, as NVDA's does.
+
 `Session(network="real")` keeps the vendored SoCo, so the add-on performs genuine discovery and control on the LAN.
 Use it only against speakers you are willing to have change state.
 
@@ -279,8 +290,11 @@ muted does not start. Windows Sandbox runs one instance at a time, so `-Stop` wh
 `Run-Sandbox.ps1` builds the package with `tools/build.py` and unpacks it into the stage, so a run exercises exactly
 what would be published. `artifacts\sandbox` is mapped read-only as `C:\Stage` and `artifacts\sandbox-runs` writable
 as `C:\Runs`; the agent writes a heartbeat there and takes one request at a time. Per run, `SandboxAgent.ps1` makes
-a portable NVDA of the requested version once and starts it with a fresh configuration (silent synthesizer, no
-welcome or update dialogs, log level 12, the staged add-on). `driver.py` presses keys with SendInput, reads the
+a portable NVDA of the requested version once and starts it with a fresh configuration (no welcome or update
+dialogs, log level 12, the staged add-on). It speaks through BST Radio's `speechLog.py`, the shared NVDA synthesizer
+for the tests (`BST Radio\Windows\shared\scripts\nvda`, staged by `Run-Sandbox.ps1 -SpeechLog`): silence as long as
+the text would take to say, and in NVDA's log each utterance cut off before its end. NVDA's silent synthesizer
+finishes at once and can never show a cut. `driver.py` presses keys with SendInput, reads the
 speech from NVDA's log and writes `results.txt`: one PASS/FAIL line per check, then the transcript. Each call
 removes the earlier run folders. Changing `SandboxAgent.ps1` needs `-Stop` first: the running agent keeps its copy.
 
@@ -302,6 +316,7 @@ Scenarios:
   Move 2's battery, a Port at fixed output.
 - `library` - F's two sections, a Sonos favorite renamed and removed, another played, Shift+F knowing it is one,
   found in H, F2 renaming it in NVDA's own reading of the dialog, and Delete asking first (Enter keeps, Y removes).
+  After each dialog closes the result is said whole and nothing of the window behind it; Escape and No say the entry.
 
 Every scenario also fails if NVDA logged an error or left a crash dump; the agent keeps the log written while NVDA
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.

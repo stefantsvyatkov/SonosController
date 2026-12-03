@@ -119,6 +119,11 @@ class NvdaLog:
                     spoken.append(" ".join(parts))
         return spoken
 
+    def cuts(self):
+        """What BST Radio's speechLog synthesizer says NVDA cut off before its end."""
+        return [match.group(1).strip() for match in
+                re.finditer(r"^SpeechLog [\d:.]+ \| \[cut at \d+ of \d+ ms\] (.*)$", self.text(), re.M)]
+
     def errors(self):
         lines, block = [], []
         for line in self.text().splitlines():
@@ -138,6 +143,7 @@ class Run:
         self.out = Path(out)
         self.results = []
         self.mark = 0
+        self.cut_mark = 0
 
     def check(self, name, ok, detail=""):
         self.results.append(("PASS" if ok else "FAIL", name, detail))
@@ -149,6 +155,7 @@ class Run:
     def press_and_hear(self, combo, pattern, name, timeout=8):
         """Press keys and wait for an utterance after the press to match."""
         self.mark = len(self.log.speech())
+        self.cut_mark = len(self.log.cuts())
         started = time.monotonic()
         press(combo)
         while time.monotonic() - started < timeout:
@@ -184,6 +191,8 @@ class Run:
         while time.monotonic() - started < timeout:
             if "NVDA initialized" in self.log.text():
                 time.sleep(3)
+                self.check("NVDA speaks through speechLog, which shows cuts",
+                           "Loaded synthDriver speechLog" in self.log.text())
                 return self.check("NVDA started", True,
                                   f"{time.monotonic() - started:.1f} s")
             time.sleep(0.5)
@@ -252,6 +261,24 @@ def tab_to(run, pattern, name, tries=8):
         run.results.pop()
     run.check(name, False)
     return None
+
+
+def quiet_return(run, name):
+    """After a dialog closes in the layer: the result said whole, and nothing else.
+
+    Windows gives the focus back to the window behind, and NVDA stops all speech
+    and names that window; in the layer the add-on keeps NVDA quiet for it (the
+    owner, 3 December 2026). Waits until what was said would have ended.
+    """
+    said = run.since_mark()
+    longest = max((len(u) for u in said), default=0)
+    time.sleep(min(4.0, 0.045 * longest + 0.06) + 0.8)
+    said = run.since_mark()
+    began = {" ".join(u.split()) for u in said}
+    cut = [c for c in run.log.cuts()[run.cut_mark:] if " ".join(c.split()) in began]
+    others = [u for u in said if re.search(r"Desktop|Recycle Bin|Remove dialog|Rename dialog", u)]
+    run.check(name, not cut and not others and len(said) == 1,
+              f"said {said!r}, cut {cut!r}")
 
 
 def enter_layer(run):
@@ -466,9 +493,11 @@ def scenario_library(run):
         press("control+a")
         type_text("Evening")
         run.press_and_hear("enter", r"^Renamed\. Evening, 2 of 2$", "the Sonos favorite's new name is said")
+        quiet_return(run, "the new name is not cut, and the window behind not said")
     if open_dialog(run, "delete", "Remove", r"Remove Evening from Sonos favorites\?",
                    "Delete asks before removing a Sonos favorite"):
         run.press_and_hear("y", r"^Removed\. Test Radio, 1 of 1$", "Yes removes it")
+        quiet_return(run, "the removal is not cut, and the window behind not said")
     run.press_and_hear("up", r"^Test Radio, 1 of 1$", "the list goes on with what is left")
     run.press_and_hear("enter", r"^(Playing|Starting) Test Radio", "Enter plays it")
     run.press_and_hear("shift+f", r"^Test Radio is already a Sonos favorite\.$",
@@ -482,13 +511,17 @@ def scenario_library(run):
         press("control+a")
         type_text("Morning")
         run.press_and_hear("enter", r"^Renamed\. Morning, 1 of 1$", "the new name is said")
+        quiet_return(run, "the history's new name is not cut, and the window behind not said")
+    if open_dialog(run, "f2", "Rename", r"Name", "F2 opens the rename dialog again"):
+        run.press_and_hear("escape", r"^Morning, 1 of 1$", "Escape in the dialog says the entry")
+        quiet_return(run, "after Escape only the entry is said")
     if open_dialog(run, "delete", "Remove", r"Remove Morning from the history\?", "Delete asks first"):
-        # No is the default, so Enter keeps the entry.
-        press("enter")
-        time.sleep(1)
-        run.press_and_hear("down", r"^Morning, 1 of 1$", "Enter on the question keeps the entry")
+        # No is the default, so Enter keeps the entry, and says it.
+        run.press_and_hear("enter", r"^Morning, 1 of 1$", "Enter on the question keeps the entry")
+        quiet_return(run, "after No only the entry is said")
     if open_dialog(run, "delete", "Remove", r"Remove Morning", "Delete asks again"):
         run.press_and_hear("y", r"^Removed\. History is empty\.$", "Yes removes it")
+        quiet_return(run, "the last removal is not cut, and the window behind not said")
     run.press_and_hear("escape", r"^Sonos$", "Escape leaves the history")
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")
 

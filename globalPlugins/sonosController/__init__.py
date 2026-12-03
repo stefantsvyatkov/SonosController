@@ -1,13 +1,16 @@
 """Persistent keyboard layer for local Sonos control."""
 
+import os
 import queue
 import threading
+import time
 
 import config
 import globalPluginHandler
 import globalVars
 import inputCore
 import scriptHandler
+import speech
 import ui
 import wx
 from logHandler import log
@@ -40,6 +43,10 @@ CONFIG_SPEC = {
 # Registered at import time, before any profile reads the section.
 config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
 
+#: Seconds after one of the add-on's dialogs closes in which the focus going
+#: back to the window behind it counts as that return; it takes 35 to 100 ms.
+RETURN_WINDOW = 2.0
+
 
 def _normalize(gestures):
     return {inputCore.normalizeGestureIdentifier(key) for key in gestures}
@@ -65,6 +72,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.tasks = queue.Queue(maxsize=8)
         self.stop = threading.Event()
         self.dialogOpen = False
+        self.returnUntil = 0.0
+        self.hushed = None
         self.localFiles = LocalFiles()
         self.library = Library()
         self.transferCancel = threading.Event()
@@ -122,6 +131,70 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             self.script_exit(None)
         return True
 
+    # -- the return from a dialog ----------------------------------------
+    # When one of the add-on's dialogs closes, Windows gives the focus back to
+    # the window behind it, and NVDA stops all speech and names that window.
+    # That cut the add-on's own result ("Renamed...") 35 to 100 ms in, and
+    # named a window the user is not working in while the layer is on (the
+    # owner, 3 December 2026: the result first, nothing else). So NVDA is kept
+    # quiet for that return alone: its foreground event, the ancestors the
+    # focus enters and the focus itself. Braille still follows the focus.
+
+    def _expectReturn(self):
+        self.returnUntil = time.monotonic() + RETURN_WINDOW
+
+    def _returning(self, obj):
+        return (self.active and not self.closed and time.monotonic() < self.returnUntil
+                and getattr(obj, "processID", None) != os.getpid())
+
+    def _hush(self):
+        if self.hushed is None:
+            self.hushed = speech.getState().speechMode
+            speech.setSpeechMode(speech.SpeechMode.off)
+            # For a return that ends without a focus event of its own.
+            wx.CallAfter(self._unhush)
+
+    def _unhush(self):
+        if self.hushed is not None:
+            if speech.getState().speechMode == speech.SpeechMode.off:
+                speech.setSpeechMode(self.hushed)
+            self.hushed = None
+
+    def event_foreground(self, obj, nextHandler):
+        # NVDA's own handler is what stops the speech, so it runs hushed too.
+        if self._returning(obj):
+            self._hush()
+        nextHandler()
+
+    def event_focusEntered(self, obj, nextHandler):
+        if self._returning(obj):
+            self._hush()
+        nextHandler()
+
+    def event_gainFocus(self, obj, nextHandler):
+        if not self._returning(obj):
+            nextHandler()
+            return
+        self._hush()
+        try:
+            nextHandler()
+        finally:
+            self._unhush()
+
+    def _say(self, text):
+        self._unhush()
+        ui.message(text)
+
+    def _stay(self, generation):
+        """Escape or No in a dialog: say where the user is back."""
+        if self.closed or not self.active or generation != self.generation:
+            return
+        if self.mode in MENU_MODES:
+            self._enqueue("menuHere")
+        else:
+            # Translators: said when the user returns to the main Sonos layer.
+            self._say(_("Sonos"))
+
     def _remember(self, uid):
         if not self.closed:
             config.conf[CONFIG_SECTION]["selectedRoom"] = uid
@@ -169,7 +242,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 elif action.startswith("menu"):
                     if menu is None:
                         continue
-                    if isinstance(menu, SleepTimer):
+                    if action == "menuHere":
+                        message = menu.describe()
+                    elif isinstance(menu, SleepTimer):
                         if action == "menuEnter":
                             message = menu.apply()
                             menu = None
@@ -441,11 +516,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if not self.closed and self.active and generation == self.generation:
             import api
             result = api.copyToClip(text)
-            ui.message(_("Copied") if result is not False else _("Copy failed."))
+            self._say(_("Copied") if result is not False else _("Copy failed."))
 
     def _announce(self, generation, message):
         if message and not self.closed and self.active and generation == self.generation:
-            ui.message(message)
+            self._say(message)
 
     def _submit(self, action):
         if not self.active or self.closed:
@@ -467,7 +542,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             self.tasks.put_nowait((self.generation, action))
             return True
         except queue.Full:
-            ui.message(_("Sonos is busy."))
+            self._say(_("Sonos is busy."))
             return False
 
     def _drain(self):
@@ -498,7 +573,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.active = True
         self.generation += 1
         self.bindGestures(KEYS)
-        ui.message(_("Connecting..."))
+        self._say(_("Connecting..."))
         self._submit("open")
 
     def script_back(self, gesture):
@@ -509,7 +584,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.mode = None
         self.generation += 1
         self._drain()
-        ui.message(_("Sonos"))
+        self._say(_("Sonos"))
 
     def script_exit(self, gesture):
         wasRoomMode = self.mode in ROOM_MODES
@@ -519,7 +594,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.generation += 1
         self._drain()
         self._unbind()
-        wx.CallAfter(ui.message,
+        wx.CallAfter(self._say,
                      _("Cancelling... Sonos off.") if wasRoomMode else _("Sonos off."))
 
     # -- main layer commands ---------------------------------------------
@@ -649,13 +724,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             self.dialogOpen = False
             if self.active and not self.closed:
                 self.bindGestures(KEYS)
+                self._expectReturn()
 
     def _showLocal(self, generation, player, room):
         def show(parent):
             from .dialogs import LocalFilesDialog
             dialog = LocalFilesDialog(parent, room)
             try:
-                if dialog.ShowModal() == wx.ID_OK and generation == self.generation:
+                if dialog.ShowModal() != wx.ID_OK:
+                    self._stay(generation)
+                elif generation == self.generation:
                     self._enqueue(("localPlay", (player, dialog.result)))
             finally:
                 dialog.Destroy()
@@ -681,6 +759,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                         break
                     wx.MessageBox(_("Enter an HTTP or HTTPS audio URL."),
                                   _("Invalid URL"), wx.OK | wx.ICON_ERROR, parent)
+                else:
+                    self._stay(generation)
             finally:
                 dialog.Destroy()
         self._modal(generation, show)
@@ -690,7 +770,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             from .dialogs import AlarmDialog
             dialog = AlarmDialog(parent, context)
             try:
-                if dialog.ShowModal() == wx.ID_OK and generation == self.generation:
+                if dialog.ShowModal() != wx.ID_OK:
+                    self._stay(generation)
+                elif generation == self.generation:
                     self._enqueue(("menuSave", (dialog.result, context)))
             finally:
                 dialog.Destroy()
@@ -701,7 +783,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             answer = wx.MessageBox(
                 _("Delete {alarm}?").format(alarm=description), _("Delete alarm"),
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, parent)
-            if answer == wx.YES and generation == self.generation:
+            if answer != wx.YES:
+                self._stay(generation)
+            elif generation == self.generation:
                 self._enqueue(("menuDeleteConfirmed", alarm_id))
         self._modal(generation, show)
 
@@ -712,7 +796,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                             name, _("Remove {title} from the history?"))
             answer = wx.MessageBox(question.format(title=title), _("Remove"),
                                    wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, parent)
-            if answer == wx.YES and generation == self.generation:
+            if answer != wx.YES:
+                self._stay(generation)
+            elif generation == self.generation:
                 self._enqueue(("menuDeleteConfirmed", (name, wanted)))
         self._modal(generation, show)
 
@@ -720,7 +806,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         def show(parent):
             dialog = wx.TextEntryDialog(parent, _("Name"), _("Rename"), title)
             try:
-                if dialog.ShowModal() != wx.ID_OK or generation != self.generation:
+                if dialog.ShowModal() != wx.ID_OK:
+                    self._stay(generation)
+                    return
+                if generation != self.generation:
                     return
                 name = " ".join(dialog.GetValue().split())
                 if name and name != title:
@@ -787,13 +876,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             progress.Hide()
             progress.Destroy()
             gui.mainFrame.postPopup()
+            if self.active and not self.closed:
+                self._expectReturn()
             if error is None:
                 self.relay.recheck()
                 self._announce(generation, _("FFmpeg installed."))
                 if payload is not None and generation == self.generation:
                     self._enqueue(("urlPlay", payload))
                 return
-            if not isinstance(error, ffmpeg.Cancelled):
+            if isinstance(error, ffmpeg.Cancelled):
+                self._stay(generation)
+            else:
                 self._announce(generation, _("Could not install FFmpeg: {error}")
                                .format(error=error))
 

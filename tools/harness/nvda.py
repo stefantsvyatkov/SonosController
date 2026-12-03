@@ -6,6 +6,7 @@ behaviour matters for a bug (gesture normalisation, the order in which
 handling) it is reproduced rather than simplified.
 """
 
+import enum
 import tempfile
 import types
 
@@ -161,6 +162,45 @@ class Log:
         self._record("exception", f"{message}\n{traceback.format_exc()}", args)
 
 
+# ------------------------------------------------------------------- speech
+
+class SpeechMode(enum.IntEnum):
+    """``speech.SpeechMode``."""
+    off = 0
+    beeps = 1
+    talk = 2
+    onDemand = 3
+
+
+def build_speech(spoken):
+    """NVDA's ``speech`` as far as the add-on and the emulator use it.
+
+    As in NVDA (speech/speech.py), nothing is spoken while the mode is off, and
+    cancelling then stops nothing.  A cancel that would stop speech is written
+    into the transcript as ``<cut>``.
+    """
+    module = types.ModuleType("speech")
+    state = types.SimpleNamespace(speechMode=SpeechMode.talk)
+    module.SpeechMode = SpeechMode
+    module.getState = lambda: types.SimpleNamespace(speechMode=state.speechMode)
+
+    def setSpeechMode(mode):
+        state.speechMode = mode
+
+    def speak(text):
+        if state.speechMode != SpeechMode.off:
+            spoken.append(str(text))
+
+    def cancelSpeech():
+        if state.speechMode != SpeechMode.off:
+            spoken.append("<cut>")
+
+    module.setSpeechMode = setSpeechMode
+    module.speakMessage = speak
+    module.cancelSpeech = cancelSpeech
+    return module
+
+
 # ------------------------------------------------------------------ modules
 
 def build(speech, callafter, clipboard, log):
@@ -169,8 +209,9 @@ def build(speech, callafter, clipboard, log):
 
     conf = Conf()
 
+    speechModule = build_speech(speech)
     ui = types.ModuleType("ui")
-    ui.message = lambda text, *a, **k: speech.append(str(text))
+    ui.message = lambda text, *a, **k: speechModule.speakMessage(text)
     ui.browseableMessage = lambda text, *a, **k: speech.append(str(text))
 
     api = types.ModuleType("api")
@@ -230,5 +271,6 @@ def build(speech, callafter, clipboard, log):
         "globalPluginHandler": globalPluginHandler, "globalVars": globalVars,
         "config": configModule, "logHandler": logHandler, "tones": tones,
         "wx": wx, "gui": gui, "addonHandler": addonHandler, "NVDAState": NVDAState,
+        "speech": speechModule,
     }
     return modules, repeat, conf

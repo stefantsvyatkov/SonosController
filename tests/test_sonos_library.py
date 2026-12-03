@@ -231,7 +231,7 @@ class SonosFavorites(LibraryTest):
     def test_delete_asks_and_removes_a_sonos_favorite(self):
         self.press("kb:f")
         self.session.responder.message_answer = self.session.wx.NO
-        self.assertEqual(self.session.press("kb:delete"), [])
+        self.assertEqual(self.session.press("kb:delete"), ["Test Radio, 1 of 2"])
         self.assertEqual(self.session.responder.message_boxes[-1][1], "Remove Test Radio from Sonos favorites?")
         self.assertEqual(self.titles(), ["Test Radio", "Jazz Playlist"])
         self.session.responder.message_answer = self.session.wx.YES
@@ -256,8 +256,8 @@ class Removing(LibraryTest):
 
     def test_delete_asks_and_no_keeps_the_favorite(self):
         self.session.responder.message_answer = self.session.wx.NO
-        # Like an alarm's deletion, saying No closes the question and nothing more.
-        self.assertEqual(self.session.press("kb:delete"), [])
+        # No says where the user is back, as Escape does (the owner's poll, 3 December 2026).
+        self.assertEqual(self.session.press("kb:delete"), ["Example Radio, 1 of 1"])
         caption, question, style = self.session.responder.message_boxes[-1]
         self.assertEqual(question, "Remove Example Radio from Local favorites?")
         self.assertTrue(style & self.session.wx.NO_DEFAULT, "No must be the default answer")

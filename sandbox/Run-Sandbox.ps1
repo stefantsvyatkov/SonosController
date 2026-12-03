@@ -21,6 +21,11 @@
     "default" (the household the host tests use), "empty" (no speakers, for norooms) or
     "products" (one of every kind of Sonos product, for products).
 
+.PARAMETER SpeechLog
+    BST Radio's speechLog.py, the shared NVDA synthesizer for the tests: silence as long as the
+    text would take to say, and in NVDA's log each utterance cut off before its end. Without it
+    NVDA speaks with its silent synthesizer, which can never show a cut.
+
 .PARAMETER Stop
     Close the sandbox. Do this when finished: BST Radio and TikTok Live Reader use it too.
 
@@ -39,6 +44,7 @@ param(
     [ValidateSet("default", "empty", "products")]
     [string]$Household = "default",
     [string]$Python = ".tools\python313\python.exe",
+    [string]$SpeechLog = "",
     [switch]$Stop,
     [int]$TimeoutMinutes = 10
 )
@@ -87,6 +93,14 @@ New-Item -ItemType Directory -Force -Path $driver | Out-Null
 Copy-Item (Join-Path $PSScriptRoot "driver.py"), (Join-Path $PSScriptRoot "household.py") $driver -Force
 Copy-Item (Join-Path $repo "tools\harness\sonos.py") $driver -Force
 Copy-Item (Join-Path $PSScriptRoot "SandboxAgent.ps1") $stage -Force
+
+if (-not $SpeechLog) {
+    $SpeechLog = Join-Path (Split-Path -Parent $repo) "BST Radio\Windows\shared\scripts\nvda\speechLog.py"
+}
+if (-not (Test-Path $SpeechLog)) { throw "No speechLog.py at $SpeechLog; pass -SpeechLog." }
+$synth = Join-Path $stage "nvda-synth"
+New-Item -ItemType Directory -Force -Path $synth | Out-Null
+Copy-Item $SpeechLog $synth -Force
 
 if (-not (Test-Path (Join-Path $stage "python313\python.exe"))) {
     $portable = Join-Path $repo ".tools\python313"

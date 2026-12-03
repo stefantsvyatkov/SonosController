@@ -42,6 +42,9 @@ class LayerTests(unittest.TestCase):
             "wx": SimpleNamespace(CallAfter=lambda function, *args: function(*args)),
             "logHandler": SimpleNamespace(log=SimpleNamespace(exception=lambda *a, **k: None, debug=lambda *a, **k: None)),
             "scriptHandler": SimpleNamespace(script=lambda **kwargs: lambda function: function),
+            "speech": SimpleNamespace(SpeechMode=SimpleNamespace(off=0, talk=2),
+                                      getState=lambda: SimpleNamespace(speechMode=2),
+                                      setSpeechMode=lambda mode: None),
         }
         self.patcher = patch.dict(sys.modules, modules)
         self.patcher.start()
