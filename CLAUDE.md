@@ -77,8 +77,10 @@ These came from use with a screen reader. Do not change them without asking.
   the user is back: the entry, the alarm, or "Sonos" after U and Control+F (the owner's polls, 3 December 2026).
   NVDA's foreground handler stops all speech, and it cut the result 35 to 100 ms in. So `event_foreground`,
   `event_focusEntered` and `event_gainFocus` run NVDA's own handlers for that return with the speech mode off
-  (`speech.cancelSpeech` and `speak` do nothing then), for `RETURN_WINDOW` after the dialog and only for windows
-  outside NVDA's process; braille still follows the focus.
+  (`speech.cancelSpeech` and `speak` do nothing then), only for windows outside NVDA's process, and for
+  `RETURN_WINDOW` after a key pressed in the dialog or after its close: in real NVDA the return was once handled
+  before ShowModal gave control back (Escape in the rename dialog). A key that switches windows (Alt+Tab, the
+  Windows key, Control+Escape) ends that wait. Braille still follows the focus.
 
 ## Dependencies
 

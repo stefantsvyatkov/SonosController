@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness import Session
+from harness import Session, nvda
 from test_sonos_library import STATION, LibraryTest
 
 WINDOW = ["<cut>", "Desktop list", "Recycle Bin not selected 1 of 4"]
@@ -79,6 +79,26 @@ class FocusReturn(LibraryTest):
     def test_nvda_own_windows_are_said(self):
         self.rename()
         self.assertEqual(self.session.return_focus(own=True), WINDOW)
+
+    def test_a_key_in_the_dialog_expects_the_return(self):
+        # In real NVDA the return was once handled before ShowModal gave
+        # control back (Escape in the rename dialog): the key starts the wait.
+        plugin = self.session.plugin
+        plugin.dialogOpen = True
+        plugin.returnUntil = 0.0
+        self.session.inputCore.decide_executeGesture.decide(nvda.Gesture("kb:escape"))
+        self.assertEqual(self.session.return_focus(), [])
+
+    def test_switching_windows_from_the_dialog_is_said(self):
+        plugin = self.session.plugin
+        plugin.dialogOpen = True
+        for key in ("kb:y", "kb:alt+tab"):
+            self.session.inputCore.decide_executeGesture.decide(nvda.Gesture(key))
+        self.assertEqual(self.session.return_focus(), WINDOW)
+        for key in ("kb:windows+d", "kb:control+escape"):
+            self.session.inputCore.decide_executeGesture.decide(nvda.Gesture("kb:n"))
+            self.session.inputCore.decide_executeGesture.decide(nvda.Gesture(key))
+            self.assertEqual(plugin.returnUntil, 0.0, key)
 
     def test_speech_comes_back_without_a_focus_event(self):
         self.rename()

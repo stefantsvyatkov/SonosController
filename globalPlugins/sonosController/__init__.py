@@ -2,6 +2,7 @@
 
 import os
 import queue
+import re
 import threading
 import time
 
@@ -46,6 +47,8 @@ config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
 #: Seconds after one of the add-on's dialogs closes in which the focus going
 #: back to the window behind it counts as that return; it takes 35 to 100 ms.
 RETURN_WINDOW = 2.0
+#: Keys that leave a dialog for another window rather than close it.
+SWITCH_WINDOW = re.compile(r"(?:^|[:+])(?:windows\+|alt\+(?:shift\+)?(?:tab|escape)$|control\+escape$)")
 
 
 def _normalize(gestures):
@@ -114,6 +117,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         return self.mode == "transfer"
 
     def _onGesture(self, gesture):
+        if self.dialogOpen and self.active and not gesture.isModifier:
+            self._keyInDialog(gesture)
         if not self.active or self.closed or self.dialogOpen or gesture.isModifier:
             return True
         identifiers = gesture.normalizedIdentifiers
@@ -142,6 +147,19 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
     def _expectReturn(self):
         self.returnUntil = time.monotonic() + RETURN_WINDOW
+
+    def _keyInDialog(self, gesture):
+        """A key pressed in one of the add-on's dialogs may close it.
+
+        NVDA sees the key before the dialog does, while the return can be
+        handled before ShowModal gives control back (Escape in the rename
+        dialog, in real NVDA). A key that switches windows is the user leaving
+        the dialog, and is said as usual.
+        """
+        if any(SWITCH_WINDOW.search(identifier) for identifier in gesture.normalizedIdentifiers):
+            self.returnUntil = 0.0
+        else:
+            self._expectReturn()
 
     def _returning(self, obj):
         return (self.active and not self.closed and time.monotonic() < self.returnUntil
