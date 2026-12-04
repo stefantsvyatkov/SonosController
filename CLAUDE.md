@@ -31,6 +31,8 @@ ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.t
 ```
 
 `tools/build.py` takes the version from `manifest.ini`, so that file is the one place a release number lives. The
+version is the date of the build, year.month.day with the month and day in two digits (2026.12.04); every build of
+one day has that day's name and replaces the earlier one (the owner's rule of 2 December 2026, for every app). The
 build is deterministic and refuses a package that carries an executable or native extension.
 
 For development, the junction `%APPDATA%\nvda\addons\sonosController` points at this project root and its name
