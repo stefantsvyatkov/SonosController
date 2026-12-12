@@ -14,8 +14,10 @@ $runs = "C:\Runs"
 $work = "C:\Work"
 
 # Nothing the sandbox plays may be heard: its sound reaches the host's speakers. Every playback
-# device is muted at volume 0 before the agent starts and before every run; a run whose devices
-# cannot all be muted does not start.
+# device is muted at volume 0 before the agent starts and before every run, and again every 2
+# seconds while a run lasts (BST Radio's shared SandboxAgent.psm1, after JAWS unmuted its sandbox's
+# device on 11 December 2026); a run whose devices cannot all be muted does not start. The host
+# mutes the sandbox in its own mixer as well (Run-Sandbox.ps1).
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -62,50 +64,92 @@ public static class SandboxAudio
         [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
-    public static string MuteAll(out bool allMuted)
+    /// <summary>
+    /// Mutes every active playback device at volume 0; one line per device, as it is and as it was, or what failed.
+    /// wasSounding: a device was found unmuted or above 0. Every COM object is let go of at once, since it is called
+    /// every 2 seconds of a run (as in BST Radio's shared SandboxAgent.psm1).
+    /// </summary>
+    public static string MuteAll(out bool allMuted, out bool wasSounding)
     {
         var report = new StringBuilder();
         allMuted = true;
+        wasSounding = false;
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
-        IMMDeviceCollection devices;
-        if (enumerator.EnumAudioEndpoints(0, 1, out devices) != 0) { allMuted = false; return "no device list"; }
-        int count;
-        devices.GetCount(out count);
-        for (var index = 0; index < count; index++)
+        IMMDeviceCollection devices = null;
+        int count = 0;
+        try
         {
-            IMMDevice device;
-            object instance;
-            var iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
-            var none = Guid.Empty;
-            if (devices.Item(index, out device) != 0 || device.Activate(ref iid, 23, IntPtr.Zero, out instance) != 0)
+            if (enumerator.EnumAudioEndpoints(0, 1, out devices) != 0) { allMuted = false; return "no device list"; }
+            devices.GetCount(out count);
+            for (var index = 0; index < count; index++)
             {
-                allMuted = false;
-                report.AppendLine("device " + index + ": not reached");
-                continue;
-            }
+                IMMDevice device = null;
+                object instance = null;
+                try
+                {
+                    var iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+                    var none = Guid.Empty;
+                    if (devices.Item(index, out device) != 0 || device.Activate(ref iid, 23, IntPtr.Zero, out instance) != 0)
+                    {
+                        allMuted = false;
+                        report.AppendLine("device " + index + ": not reached");
+                        continue;
+                    }
 
-            var volume = (IAudioEndpointVolume)instance;
-            volume.SetMasterVolumeLevelScalar(0f, ref none);
-            volume.SetMute(true, ref none);
-            bool muted;
-            float level;
-            volume.GetMute(out muted);
-            volume.GetMasterVolumeLevelScalar(out level);
-            allMuted &= muted;
-            report.AppendLine("device " + index + ": muted " + muted + ", volume " + level.ToString("0.00"));
+                    var volume = (IAudioEndpointVolume)instance;
+                    bool wasMuted;
+                    float wasLevel;
+                    volume.GetMute(out wasMuted);
+                    volume.GetMasterVolumeLevelScalar(out wasLevel);
+                    wasSounding |= !wasMuted || wasLevel > 0f;
+                    volume.SetMasterVolumeLevelScalar(0f, ref none);
+                    volume.SetMute(true, ref none);
+                    bool muted;
+                    float level;
+                    volume.GetMute(out muted);
+                    volume.GetMasterVolumeLevelScalar(out level);
+                    allMuted &= muted;
+                    report.AppendLine("device " + index + ": muted " + muted + ", volume " + level.ToString("0.00") + " (was muted "
+                        + wasMuted + ", volume " + wasLevel.ToString("0.00") + ")");
+                }
+                finally
+                {
+                    Release(instance);
+                    Release(device);
+                }
+            }
+        }
+        finally
+        {
+            Release(devices);
+            Release(enumerator);
         }
 
         report.Insert(0, count + " playback device(s)" + Environment.NewLine);
         return report.ToString();
+    }
+
+    private static void Release(object instance)
+    {
+        if (instance != null && Marshal.IsComObject(instance)) { Marshal.ReleaseComObject(instance); }
     }
 }
 "@
 
 function Set-SandboxSilent([string]$log) {
     $muted = $false
-    $text = [SandboxAudio]::MuteAll([ref]$muted)
+    $sounding = $false
+    $text = [SandboxAudio]::MuteAll([ref]$muted, [ref]$sounding)
     if ($log) { Set-Content -Path $log -Value $text }
     return $muted
+}
+
+# During a run: a device found sounding (something turned it on) is muted again and noted.
+function Set-SandboxSilentAgain([string]$log) {
+    $muted = $false
+    $sounding = $false
+    $text = [SandboxAudio]::MuteAll([ref]$muted, [ref]$sounding)
+    if ($sounding -and $log) { Add-Content -Path $log -Value "$(Get-Date -Format HH:mm:ss) found sounding, muted again:`r`n$text" }
 }
 
 function Install-Nvda([string]$version) {
@@ -222,6 +266,7 @@ while ($true) {
         $null = $process.Handle
         while (-not $process.WaitForExit(2000)) {
             Set-Content -Path (Join-Path $runs "heartbeat.txt") -Value (Get-Date -Format o)
+            Set-SandboxSilentAgain (Join-Path $out "audio-sounding.txt")
         }
 
         Start-Sleep -Seconds 2

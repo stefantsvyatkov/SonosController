@@ -9,7 +9,12 @@
     what would be published - with the simulated household behind it, because the sandbox's network
     is behind its own virtual switch and cannot reach the speakers on the house network.
 
-    The agent mutes every sound device of the sandbox before each run; nothing is ever heard.
+    Nothing is ever heard. The agent mutes every sound device of the sandbox before each run and again
+    every 2 seconds while it lasts; the host mutes the sandbox's sessions in its own mixer as the sandbox
+    starts and every second while a run is waited for (Set-SandboxHostSilent from the shared module's
+    Sandbox.psm1, BST Radio's, after JAWS was heard from its sandbox on 11 December 2026 although the
+    devices inside had been muted). host-audio.txt and audio-sounding.txt in a run's results say what was
+    found unmuted.
 
 .PARAMETER Scenario
     A scenario of driver.py: smoke, pagekeys, alarms, settings, norooms, groups, products or library.
@@ -55,6 +60,7 @@ $stage = Join-Path $repo "artifacts\sandbox"
 $runs = Join-Path $repo "artifacts\sandbox-runs"
 $heartbeat = Join-Path $runs "heartbeat.txt"
 $sandboxExe = Join-Path $env:windir "System32\WindowsSandbox.exe"
+$sharedScripts = Join-Path (Split-Path -Parent $repo) "BST Radio\Windows\shared\scripts"
 
 function Test-AgentAlive {
     if (-not (Get-Process -Name "vmmemWindowsSandbox" -ErrorAction SilentlyContinue)) { return $false }
@@ -69,6 +75,9 @@ if ($Stop) {
 }
 
 if (-not (Test-Path $sandboxExe)) { throw "Windows Sandbox is not turned on (Windows Features)." }
+$hostAudio = Join-Path $sharedScripts "Sandbox.psm1"
+if (-not (Test-Path $hostAudio)) { throw "No Sandbox.psm1 at ${hostAudio}; the sandbox is not run without the host's mute." }
+Import-Module $hostAudio -Function Set-SandboxHostSilent -Force -DisableNameChecking
 New-Item -ItemType Directory -Force -Path $stage, $runs | Out-Null
 
 # ---- Stage ------------------------------------------------------------------------
@@ -95,7 +104,7 @@ Copy-Item (Join-Path $repo "tools\harness\sonos.py") $driver -Force
 Copy-Item (Join-Path $PSScriptRoot "SandboxAgent.ps1") $stage -Force
 
 if (-not $SpeechLog) {
-    $SpeechLog = Join-Path (Split-Path -Parent $repo) "BST Radio\Windows\shared\scripts\nvda\speechLog.py"
+    $SpeechLog = Join-Path $sharedScripts "nvda\speechLog.py"
 }
 if (-not (Test-Path $SpeechLog)) { throw "No speechLog.py at $SpeechLog; pass -SpeechLog." }
 $synth = Join-Path $stage "nvda-synth"
@@ -174,13 +183,16 @@ public static extern bool IsIconic(System.IntPtr window);
     while (-not (Test-AgentAlive)) {
         if ((Get-Date) -gt $deadline) { throw "The sandbox agent did not start." }
         Hide-SandboxWindow
+        $null = Set-SandboxHostSilent
         Start-Sleep -Milliseconds 300
     }
     for ($i = 0; $i -lt 20; $i++) {
         Hide-SandboxWindow
+        $null = Set-SandboxHostSilent
         Start-Sleep -Milliseconds 300
     }
 }
+$null = Set-SandboxHostSilent
 
 # ---- Run, one NVDA version after the other ----------------------------------------------
 
@@ -197,9 +209,21 @@ foreach ($version in $Nvda) {
     $done = Join-Path $results "done.txt"
     $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
     Write-Host "NVDA $version, scenario $Scenario, household $Household ($id)..."
+    # The sandbox's sessions in the host's mixer, muted every second; any found unmuted is noted,
+    # "active" when it was playing then.
+    $unmuted = New-Object System.Collections.Generic.List[string]
     while (-not (Test-Path $done)) {
         if ((Get-Date) -gt $deadline) { Write-Warning "Timed out. Partial results: $results"; $failed++; break }
-        Start-Sleep -Seconds 2
+        foreach ($line in ((Set-SandboxHostSilent) -split "`r?`n")) {
+            if ($line -match "was muted False|not muted") { $unmuted.Add("$(Get-Date -Format HH:mm:ss) $line") }
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (Test-Path $results) {
+        $found = if ($unmuted.Count -gt 0) { @("Found unmuted in the host's mixer and muted:") + $unmuted }
+            else { "Nothing of the sandbox was found unmuted in the host's mixer." }
+        Set-Content -Path (Join-Path $results "host-audio.txt") -Value $found
+        if ($unmuted.Count -gt 0) { Write-Warning "The sandbox's sound was found unmuted on the host: $results\host-audio.txt" }
     }
     if (-not (Test-Path $done)) { continue }
 

@@ -288,8 +288,12 @@ add-on and real key presses.
 ```
 
 The first run starts the sandbox and leaves it open; later runs reuse it. It starts minimized, without taking the
-focus, and the agent mutes every playback device of the sandbox before each run; a run whose devices cannot all be
-muted does not start. Windows Sandbox runs one instance at a time, so `-Stop` when finished.
+focus, and the agent mutes every playback device of the sandbox before each run and again every 2 seconds while it
+lasts; a run whose devices cannot all be muted does not start. The host mutes the sandbox's sessions in its own mixer
+too, as the sandbox starts and every second while a run is waited for, with `Set-SandboxHostSilent` from the shared
+module's `Sandbox.psm1` (BST Radio's): on 11 December 2026 JAWS unmuted the device inside BST Radio's sandbox and was
+heard. A run's `host-audio.txt` and `audio-sounding.txt` say what was found unmuted. Windows Sandbox runs one instance
+at a time, so `-Stop` when finished.
 
 `Run-Sandbox.ps1` builds the package with `tools/build.py` and unpacks it into the stage, so a run exercises exactly
 what would be published. `artifacts\sandbox` is mapped read-only as `C:\Stage` and `artifacts\sandbox-runs` writable
