@@ -27,6 +27,7 @@ user32 = ctypes.WinDLL("user32", use_last_error=True)
 INPUT_KEYBOARD = 1
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
 EXTENDED = {"insert", "home", "end", "up", "down", "left", "right", "delete",
             "pageup", "pagedown"}
 VK = {
@@ -78,14 +79,17 @@ def press(combo):
 
 
 def type_text(text):
-    """Type letters and spaces, as a user would into an edit field."""
+    """Type text into an edit field, character by character.
+
+    Sent as Unicode characters rather than keys: the sandbox takes the host's keyboard layout, and
+    on 12 December 2026 a Bulgarian one turned "Evening" into "Еженинг".
+    """
     for character in text:
-        if character == " ":
-            press("space")
-        elif character.isupper():
-            press("shift+" + character.lower())
-        else:
-            press(character)
+        for up in (False, True):
+            flags = KEYEVENTF_UNICODE | (KEYEVENTF_KEYUP if up else 0)
+            event = INPUT(type=INPUT_KEYBOARD, ki=KEYBDINPUT(0, ord(character), flags, 0, 0))
+            user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(INPUT))
+            time.sleep(0.03)
 
 
 STRING = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
