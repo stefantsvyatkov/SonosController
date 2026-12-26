@@ -11,6 +11,7 @@ import socket
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 
@@ -67,12 +68,6 @@ def fallback_modes(source):
     if mime in ("audio/aac", "audio/aacp") or path.endswith(".aac"):
         return ("remux_aac", "transcode_mp3")
     return ("transcode_mp3",)
-
-
-def default_ffmpeg_path():
-    """Only the personal build has a copy beside the add-on."""
-    from .ffmpeg import bundled_path
-    return bundled_path()
 
 
 def ffmpeg_command(executable, source_url, mode):
@@ -346,9 +341,8 @@ class RelayServer:
 
 
 class RelayManager:
-    def __init__(self, executable=None, popen=None, job_factory=None):
-        from pathlib import Path
-        self.executable = Path(executable) if executable is not None else default_ffmpeg_path()
+    def __init__(self, executable, popen=None, job_factory=None):
+        self.executable = Path(executable)
         self.popen = popen or subprocess.Popen
         self.job_factory = job_factory or _WindowsJob
         self.job = None
@@ -360,7 +354,7 @@ class RelayManager:
 
     @property
     def available(self):
-        return self.executable is not None and self.executable.is_file()
+        return self.executable.is_file()
 
     @staticmethod
     def bind_address(player):

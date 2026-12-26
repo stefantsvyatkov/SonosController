@@ -1,4 +1,4 @@
-"""Experimental FFmpeg fallback layered over the public URL player."""
+"""The FFmpeg fallback, layered over the direct URL player."""
 
 from .i18n import _
 from .relay import fallback_modes

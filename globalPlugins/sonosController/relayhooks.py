@@ -13,7 +13,6 @@ playback exactly as it was, with the speaker's refusal reported.
 import threading
 
 from . import ffmpeg as ffmpeg_finder
-from .i18n import _
 from .urls import play_url as _play_url
 
 class NeedsFFmpeg(Exception):
@@ -37,9 +36,7 @@ class Relay:
         self._lock = threading.Lock()
         self._manager = None
         self._checked = False
-        self._reason = ""
         self.executable = None
-        self.version = ""
 
     # -- discovery -------------------------------------------------------
     @property
@@ -48,31 +45,18 @@ class Relay:
         self._resolve()
         return self.executable is not None
 
-    @property
-    def reason(self):
-        """Why the fallback is unavailable, for the user."""
-        self._resolve()
-        return self._reason
-
     def _resolve(self):
         with self._lock:
             if self._checked:
                 return
             self._checked = True
-            path, detail, _encoders = self._finder(self._configured)
-            if path is None:
-                self._reason = detail
-            else:
-                self.executable = path
-                self.version = detail
+            self.executable = self._finder(self._configured)[0]
 
     def recheck(self):
         """Forget the cached result, for when the user installs FFmpeg."""
         with self._lock:
             self._checked = False
             self.executable = None
-            self.version = ""
-            self._reason = ""
 
     def _relay(self):
         """Build the relay manager lazily; it starts no process until used."""
@@ -96,12 +80,6 @@ class Relay:
             if fallback_allowed(error):
                 raise NeedsFFmpeg(error) from error
             raise
-
-    def describe(self):
-        """A short line about the fallback, for the status command."""
-        if self.available:
-            return _("Local conversion available.")
-        return self.reason
 
     def stop(self):
         with self._lock:
