@@ -733,6 +733,7 @@ class SubscriptionsMap:
         `soco.events_twisted.Subscription` will be unregistered.
 
         """
+        atexit.unregister(subscription.unsubscribe)
         with self.subscriptions_lock:
             try:
                 del self.subscriptions[subscription.sid]

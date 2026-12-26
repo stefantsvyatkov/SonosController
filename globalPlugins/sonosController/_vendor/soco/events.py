@@ -56,7 +56,6 @@ import socketserver
 import threading
 
 from http.server import BaseHTTPRequestHandler
-from urllib.error import URLError
 from urllib.request import urlopen
 
 from .. import requests
@@ -219,8 +218,8 @@ class EventListener(EventListenerBase):
         # Send a dummy request in case the http server is currently listening
         try:
             # pylint: disable=R1732
-            urlopen(f"http://{address[0]}:{address[1]}/")
-        except URLError:
+            urlopen(f"http://{address[0]}:{address[1]}/", timeout=2).close()
+        except OSError:
             # If the server is already shut down, we receive a socket error,
             # which we ignore.
             pass

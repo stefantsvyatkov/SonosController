@@ -71,6 +71,38 @@ def _read_versions() -> dict[str, str]:
 	return versions
 
 
+def _check_staged() -> None:
+	"""The staged packages must be the pinned ones, each with its license.
+
+	The manifest names the versions from requirements-sonos.txt, so an older
+	copy left in the staging area would be published under the wrong one.
+	"""
+	staged = {}
+	for metadata in SOURCE.glob("*.dist-info/METADATA"):
+		fields = {}
+		for line in metadata.read_text(encoding="utf-8").splitlines():
+			name, separator, value = line.partition(": ")
+			if not separator:
+				break
+			fields.setdefault(name, value)
+		staged[fields["Name"].lower().replace("-", "_")] = (fields["Version"], metadata.parent)
+	errors = []
+	for name, version in _read_versions().items():
+		found, folder = staged.get(name, (None, None))
+		if found != version:
+			errors.append(f"{name}: {version} is pinned, {found or 'nothing'} is staged")
+		elif name != "lxml" and not list(_license_files(folder)):
+			errors.append(f"{name}: no license file")
+	if errors:
+		raise RuntimeError(f"{SOURCE} does not match requirements-sonos.txt:\n" + "\n".join(errors))
+
+
+def _license_files(distribution: Path):
+	for path in distribution.rglob("*"):
+		if path.is_file() and any(word in path.name.lower() for word in ("license", "notice", "authors")):
+			yield path
+
+
 def _ignored(path: Path) -> bool:
 	return (
 		"__pycache__" in path.parts
@@ -430,6 +462,50 @@ def _patch_soco() -> None:
 		"        return really_unicode(unicode_text)\n",
 	)
 
+	# config.REQUEST_TIMEOUT covers the UPnP calls alone.  This one has a timeout
+	# of its own that defaults to none, and SoCo makes it inside play_from_queue
+	# too: a speaker that took the connection and sent nothing held the add-on's
+	# only worker for good.
+	core = DESTINATION / "soco" / "core.py"
+	_replace(
+		core,
+		'                self.base_url + "/xml/device_description.xml", timeout=timeout\n',
+		'                self.base_url + "/xml/device_description.xml",\n'
+		"                timeout=config.REQUEST_TIMEOUT if timeout is None else timeout,\n",
+	)
+
+	# Every subscription stayed registered for exit after it had ended, and kept
+	# its speaker and queue with it for as long as NVDA ran.
+	events = DESTINATION / "soco" / "events_base.py"
+	_replace(
+		events,
+		"        with self.subscriptions_lock:\n"
+		"            try:\n"
+		"                del self.subscriptions[subscription.sid]\n",
+		"        atexit.unregister(subscription.unsubscribe)\n"
+		"        with self.subscriptions_lock:\n"
+		"            try:\n"
+		"                del self.subscriptions[subscription.sid]\n",
+	)
+	# The request that wakes the listener to stop it had no timeout either.
+	listener = DESTINATION / "soco" / "events.py"
+	_replace(
+		listener,
+		'            urlopen(f"http://{address[0]}:{address[1]}/")\n        except URLError:\n',
+		'            urlopen(f"http://{address[0]}:{address[1]}/", timeout=2).close()\n'
+		"        except OSError:\n",
+	)
+	_replace(listener, "from urllib.error import URLError\n", "")
+	# An event that never came left the subscription and its listener behind.
+	_replace(
+		zone,
+		"        sub.events.get(timeout=1.0)\n        sub.unsubscribe()\n",
+		"        try:\n"
+		"            sub.events.get(timeout=1.0)\n"
+		"        finally:\n"
+		"            sub.unsubscribe(strict=False)\n",
+	)
+
 
 def _copy_licenses() -> None:
 	destination = DESTINATION / "_licenses"
@@ -440,11 +516,10 @@ def _copy_licenses() -> None:
 		if key not in versions or key == "lxml":
 			continue
 		target = destination / distribution.name
-		for path in distribution.rglob("*"):
-			if path.is_file() and ("license" in path.name.lower() or "notice" in path.name.lower() or "authors" in path.name.lower()):
-				output = target / path.relative_to(distribution)
-				output.parent.mkdir(parents=True, exist_ok=True)
-				shutil.copy2(path, output)
+		for path in _license_files(distribution):
+			output = target / path.relative_to(distribution)
+			output.parent.mkdir(parents=True, exist_ok=True)
+			shutil.copy2(path, output)
 
 
 def _audit_imports() -> None:
@@ -509,6 +584,7 @@ def _hashes() -> dict[str, str]:
 
 
 def build() -> None:
+	_check_staged()
 	_copy_runtime_tree()
 	_patch_soco()
 	for package in PACKAGES:
@@ -531,6 +607,7 @@ def build() -> None:
 			"remove unused asyncio and Twisted event backends",
 			"replace lxml DIDL parsing and ZoneGroupState normalization",
 			"make SoCo event and plugin module names namespace-safe",
+			"give every SoCo request a timeout and let ended event subscriptions go",
 		],
 		"files": _hashes(),
 	}

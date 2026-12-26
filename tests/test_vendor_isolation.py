@@ -316,6 +316,89 @@ class VendorIsolationTests(unittest.TestCase):
         )
         self.assertIn("real-soco-ok", output)
 
+    def test_a_speaker_that_takes_the_connection_and_says_nothing_is_given_up(self):
+        """get_speaker_info has a timeout of its own, none by default, and held the only worker."""
+        output = run_isolated(
+            r'''
+            import socket
+            import sys
+            import time
+            from pathlib import Path
+
+            sys.path.insert(0, str(Path.cwd()))
+            import vendors
+            silent = socket.create_server(("127.0.0.1", 0))
+            soco, _ = vendors.load()
+            soco.config.REQUEST_TIMEOUT = 0.3
+            player = soco.SoCo("127.0.0.1", silent.getsockname()[1])
+            started = time.monotonic()
+            try:
+                player.get_speaker_info()
+            except vendors.requests().exceptions.ReadTimeout:
+                assert time.monotonic() - started < 5
+                print("given-up")
+            '''
+        )
+        self.assertIn("given-up", output)
+
+    def test_an_ended_subscription_leaves_nothing_behind(self):
+        """Shift+F subscribes for one event; SoCo kept every such subscription until exit."""
+        output = run_isolated(
+            r'''
+            import atexit
+            import gc
+            import http.server
+            import queue
+            import sys
+            import threading
+            import weakref
+            from pathlib import Path
+
+            class Speaker(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *args):
+                    pass
+
+                def do_SUBSCRIBE(self):
+                    self.send_response(200)
+                    self.send_header("SID", f"uuid:{id(self)}")
+                    self.send_header("TIMEOUT", "Second-60")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                do_UNSUBSCRIBE = do_SUBSCRIBE
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Speaker)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            sys.path.insert(0, str(Path.cwd()))
+            import vendors
+            soco, _ = vendors.load()
+            player = soco.SoCo("127.0.0.1", server.server_port)
+            player._household_id = "Sonos_test"
+            registered = []
+            ended = []
+            for _ in range(3):
+                subscription = player.avTransport.subscribe(requested_timeout=60, auto_renew=False)
+                try:
+                    subscription.events.get(timeout=0.1)
+                    raise AssertionError("no event was sent")
+                except queue.Empty:
+                    pass
+                finally:
+                    subscription.unsubscribe(strict=False)
+                ended.append(weakref.ref(subscription))
+                registered.append(atexit._ncallbacks())
+                del subscription
+            gc.collect()
+            # The first one also loads modules that register something of their own.
+            assert len(set(registered)) == 1, registered
+            assert not any(ref() for ref in ended)
+            assert not any("Event" in type(thread).__name__ for thread in threading.enumerate())
+            server.shutdown()
+            print("nothing-left")
+            '''
+        )
+        self.assertIn("nothing-left", output)
+
     @unittest.skipUnless(NVDA_LIBRARY.is_file(), "needs an installed NVDA")
     def test_every_unguarded_import_exists_in_frozen_nvda(self):
         """Frozen NVDA carries only the standard-library modules its own code uses."""
@@ -358,6 +441,22 @@ class VendorIsolationTests(unittest.TestCase):
             if path.suffix.lower() in {".pyd", ".dll", ".exe"}
         ]
         self.assertEqual(binaries, [])
+
+    def test_a_stray_file_stops_the_build_and_the_last_package_stays(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        self.addCleanup(sys.path.remove, str(ROOT / "tools"))
+        import build
+
+        stray = PLUGIN / "notes.log"
+        package = build._output_path()
+        before = package.read_bytes() if package.exists() else None
+        stray.write_text("work in progress", encoding="utf-8")
+        try:
+            with self.assertRaisesRegex(RuntimeError, r"do not belong.*notes\.log"):
+                build.build()
+        finally:
+            stray.unlink()
+        self.assertEqual(package.read_bytes() if package.exists() else None, before)
 
     def test_build_is_reproducible_and_excludes_source_vendor_tree(self):
         """Build twice and compare, using the path the build itself reports.

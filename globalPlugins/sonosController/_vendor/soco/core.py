@@ -2251,7 +2251,8 @@ class SoCo(_SocoSingletonBase):
             return self.speaker_info
         else:
             response = requests.get(
-                self.base_url + "/xml/device_description.xml", timeout=timeout
+                self.base_url + "/xml/device_description.xml",
+                timeout=config.REQUEST_TIMEOUT if timeout is None else timeout,
             )
             dom = XML.fromstring(response.content)
 

@@ -292,8 +292,10 @@ class ZoneGroupState:
         '_update_cache_on_event' hook before it reaches the event queue.
         """
         sub = speaker.zoneGroupTopology.subscribe()
-        sub.events.get(timeout=1.0)
-        sub.unsubscribe()
+        try:
+            sub.events.get(timeout=1.0)
+        finally:
+            sub.unsubscribe(strict=False)
 
     @staticmethod
     async def update_zgs_by_event_asyncio(speaker):

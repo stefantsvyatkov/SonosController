@@ -1,5 +1,6 @@
 """Package the junction-compatible root layout without build dependencies."""
 from pathlib import Path
+import os
 import sys
 import zipfile
 
@@ -10,9 +11,24 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_TIME = (1980, 1, 1, 0, 0, 0)
 
 
-def _included(path):
-    relative = path.relative_to(ROOT)
-    return not ("__pycache__" in relative.parts or path.suffix in (".pyc", ".pyo"))
+#: What the package holds besides the bundled libraries, whose own manifest
+#: lists every file.  Anything else in these folders is a mistake: a log, a copy
+#: of a configuration or another work file must not be published by accident.
+PATTERNS = ("manifest.ini", "COPYING.txt", "globalPlugins/sonosController/*.py", "doc/*/readme.html")
+VENDOR = ROOT / "globalPlugins" / "sonosController" / "_vendor"
+
+
+def _files():
+    compiled = {path for folder in ("globalPlugins", "doc") for path in (ROOT / folder).rglob("*")
+                if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo")}
+    files = {path for pattern in PATTERNS for path in ROOT.glob(pattern)}
+    files |= {path for path in VENDOR.rglob("*") if path.is_file()} - compiled
+    present = {path for folder in ("globalPlugins", "doc") for path in (ROOT / folder).rglob("*")
+               if path.is_file()} - compiled
+    if present - files:
+        raise RuntimeError("Files that do not belong in the add-on: " + ", ".join(
+            sorted(path.relative_to(ROOT).as_posix() for path in present - files)))
+    return sorted(files)
 
 
 def _write_file(archive, path):
@@ -75,14 +91,18 @@ def _output_path():
 def build():
     check_vendor_tree()
     output = _output_path()
-    files = [ROOT / "manifest.ini", ROOT / "COPYING.txt"]
-    for folder in ("globalPlugins", "doc"):
-        files.extend(p for p in (ROOT / folder).rglob("*") if p.is_file()
-                     and _included(p))
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(files):
-            _write_file(archive, path)
-    _verify_archive(output)
+    files = _files()
+    # Every build of one day has the same name, so a build that fails must not
+    # take the good one with it.
+    temporary = output.with_suffix(".tmp")
+    try:
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in files:
+                _write_file(archive, path)
+        _verify_archive(temporary)
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
     # Only the latest build is kept: an older version's package goes once the
     # new one has passed its checks.
     name = output.name.split("-", 1)[0]
