@@ -167,10 +167,26 @@ class RoomDiscovery:
         if not available:
             return []
         # A live port alone is insufficient: require a fresh Sonos topology.
-        seed = self.soco.SoCo(available[0])
-        seed.zone_group_state.clear_cache()
-        zones = list(seed.all_zones)
-        if not zones or not any(p.ip_address == seed.ip_address for p in zones):
+        # One player answers for its whole household; an address it does not
+        # list belongs to another one, such as older speakers left on the S1
+        # app, which would otherwise be missing after the first entry.
+        zones, listed = [], set()
+        for ip in available:
+            if ip in listed:
+                continue
+            try:
+                seed = self.soco.SoCo(ip)
+                seed.zone_group_state.clear_cache()
+                found = list(seed.all_zones)
+            except Exception:
+                if not zones:
+                    raise
+                log.debug("A saved Sonos address did not answer for its household", exc_info=True)
+                continue
+            if any(p.ip_address == ip for p in found):
+                zones += found
+                listed.update(p.ip_address for p in found)
+        if not zones:
             return []
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             live = [p for p, ok in zip(zones, pool.map(lambda p: reachable(p.ip_address, _port(p)), zones))
