@@ -4,4 +4,4 @@ An NVDA add-on that controls Sonos speakers on the local network from a keyboard
 
 ## License
 
-Distributed under the GNU General Public License 2.0.
+Distributed under the GNU General Public License, version 2 or later. The bundled SoCo library and its dependencies keep their own licenses; their license files are included in the add-on.
