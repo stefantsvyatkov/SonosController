@@ -113,7 +113,5 @@ MODES = {
 
 #: Modes whose worker state is a menu object.
 MENU_MODES = ("favorites", "history", "timer", "alarms")
-#: Modes whose worker state is a settings object.
-SETTINGS_MODES = ("settings", "playbackSettings")
 #: Modes that mutate room grouping and therefore support cancellation.
 ROOM_MODES = ("group", "transfer")

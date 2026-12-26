@@ -125,6 +125,9 @@ class Conf(dict):
     def __init__(self):
         super().__init__()
         self.spec = {}
+        # The base configuration comes first; a program's own profile is added
+        # after it, and is where ``conf[section][key] = value`` then goes.
+        self.profiles = [self]
 
     def __getitem__(self, key):
         if key not in self:

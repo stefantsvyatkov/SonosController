@@ -25,7 +25,7 @@ from .library import Library, files_entry, sonos_entry, url_entry
 from .localfiles import LocalFiles, served_here
 from .menus import (AlarmMenu, EntryList, Favorites, History, SleepTimer, enqueued, favorite_uri,
                     find_favorite, keep, play_favorite, title_of)
-from .modes import KEYS, MENU_MODES, MODE_ONLY, MODES, ROOM_MODES, SETTINGS_MODES, TOGGLE
+from .modes import KEYS, MENU_MODES, MODE_ONLY, MODES, ROOM_MODES, TOGGLE
 from .playbacksettings import PlaybackSettings
 from .relayhooks import NeedsFFmpeg, Relay
 from .settings import Settings
@@ -49,6 +49,19 @@ config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
 RETURN_WINDOW = 2.0
 #: Keys that leave a dialog for another window rather than close it.
 SWITCH_WINDOW = re.compile(r"(?:^|[:+])(?:windows\+|alt\+(?:shift\+)?(?:tab|escape)$|control\+escape$)")
+
+
+def _saved():
+    """The add-on's section of NVDA's base configuration.
+
+    What the add-on remembers belongs to the home, not to a profile: written
+    through ``config.conf`` it went to whatever profile the program in front
+    had switched on, and was not found at the next start.
+    """
+    base = config.conf.profiles[0]
+    if CONFIG_SECTION not in base:
+        base[CONFIG_SECTION] = {}
+    return base[CONFIG_SECTION]
 
 
 def _normalize(gestures):
@@ -80,9 +93,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.localFiles = LocalFiles()
         self.library = Library()
         self.transferCancel = threading.Event()
+        self.downloadCancel = threading.Event()
         self.worker = None
         self._inputHookRegistered = False
-        settings = config.conf[CONFIG_SECTION]
+        settings = _saved()
         # Older installations do not have the address cache yet.
         self.selected = settings.get("selectedRoom", "")
         self.relay = Relay(settings.get("ffmpegPath", ""))
@@ -95,26 +109,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.worker.start()
         inputCore.decide_executeGesture.register(self._onGesture)
         self._inputHookRegistered = True
-
-    # -- mode state ------------------------------------------------------
-    # One field holds the mode.  These read-only views keep the older names
-    # meaningful for anything that inspects the layer.
-
-    @property
-    def menuMode(self):
-        return self.mode if self.mode in MENU_MODES else None
-
-    @property
-    def settingsMode(self):
-        return self.mode in SETTINGS_MODES
-
-    @property
-    def groupMode(self):
-        return self.mode == "group"
-
-    @property
-    def transferMode(self):
-        return self.mode == "transfer"
 
     def _onGesture(self, gesture):
         if self.dialogOpen and self.active and not gesture.isModifier:
@@ -215,11 +209,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
     def _remember(self, uid):
         if not self.closed:
-            config.conf[CONFIG_SECTION]["selectedRoom"] = uid
+            _saved()["selectedRoom"] = uid
 
     def _rememberAddresses(self, addresses):
         if not self.closed:
-            config.conf[CONFIG_SECTION]["knownAddresses"] = ",".join(addresses)
+            _saved()["knownAddresses"] = ",".join(addresses)
 
     def _canceled(self, generation):
         """A single cancellation test shared by every long worker operation."""
@@ -866,7 +860,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         from . import ffmpeg
         import gui
         total_mb = ffmpeg.size_mb()
-        canceled = threading.Event()
+        canceled = self.downloadCancel = threading.Event()
         gui.mainFrame.prePopup()
         progress = wx.GenericProgressDialog(
             _("Downloading FFmpeg"),
@@ -930,6 +924,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.generation += 1
         self.stop.set()
         self.transferCancel.set()
+        self.downloadCancel.set()
         self.relay.stop()
         if self._inputHookRegistered:
             try:

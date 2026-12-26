@@ -27,6 +27,10 @@ class Base:
 class Configuration(dict):
     spec = {}
 
+    def __init__(self, **sections):
+        super().__init__(**sections)
+        self.profiles = [self]
+
 
 class LayerTests(unittest.TestCase):
     def setUp(self):
@@ -161,7 +165,7 @@ class LayerTests(unittest.TestCase):
         self.assertTrue(self.plugin._onGesture(SimpleNamespace(isModifier=False, normalizedIdentifiers=["kb:p"])))
         self.assertTrue(token.is_set())
         self.assertTrue(self.plugin.active)
-        self.assertFalse(self.plugin.transferMode)
+        self.assertIsNone(self.plugin.mode)
 
     def test_enter_commits_transfer(self):
         self.plugin.script_toggle(None)
@@ -183,10 +187,10 @@ class LayerTests(unittest.TestCase):
         self.assertEqual([self.plugin.tasks.get_nowait()[1] for _ in range(4)],
                          ["groupStart", "groupRight", "groupToggle", "groupCommit"])
         self.assertTrue(self.plugin._onGesture(SimpleNamespace(isModifier=False, normalizedIdentifiers=["kb:enter"])))
-        self.assertTrue(self.plugin.groupMode)
+        self.assertEqual(self.plugin.mode, "group")
         self.plugin.script_exit(None)
         self.assertTrue(self.plugin.transferCancel.is_set())
-        self.assertFalse(self.plugin.groupMode)
+        self.assertIsNone(self.plugin.mode)
 
     def test_settings_navigation_and_exit(self):
         self.plugin.script_toggle(None)
@@ -197,7 +201,7 @@ class LayerTests(unittest.TestCase):
         self.assertEqual([self.plugin.tasks.get_nowait()[1] for _ in range(3)],
                          ["settingsStart", "settingsDown", "settingsRight"])
         self.plugin.script_settings(None)
-        self.assertFalse(self.plugin.settingsMode)
+        self.assertIsNone(self.plugin.mode)
         self.assertTrue(self.plugin.active)
 
     def test_favorites_timer_and_alarm_routing(self):
@@ -268,9 +272,31 @@ class LayerTests(unittest.TestCase):
         for _ in range(8):
             self.plugin.script_up(None)
         self.plugin.script_alarms(None)
-        self.assertIsNone(self.plugin.menuMode)
+        self.assertIsNone(self.plugin.mode)
         self.plugin.script_settings(None)
-        self.assertFalse(self.plugin.settingsMode)
+        self.assertIsNone(self.plugin.mode)
+
+    def test_what_is_remembered_goes_to_the_base_profile(self):
+        """A program's own profile may be on; the home is the same under every one."""
+        conf = self.module.config.conf
+        conf.profiles.append({})
+        self.plugin._remember("RINCON_1")
+        self.plugin._rememberAddresses(["192.168.0.2", "192.168.0.3"])
+        self.assertEqual(conf.profiles[0]["sonosController"],
+                         {"selectedRoom": "RINCON_1", "knownAddresses": "192.168.0.2,192.168.0.3"})
+        self.assertEqual(conf.profiles[1], {})
+
+    def test_a_first_start_has_no_saved_section(self):
+        conf = self.module.config.conf
+        conf.clear()
+        with patch("threading.Thread.start"):
+            plugin = self.module.GlobalPlugin()
+        self.assertEqual((plugin.selected, plugin.knownAddresses), ("", []))
+
+    def test_unloading_the_add_on_stops_a_download(self):
+        canceled = self.plugin.downloadCancel
+        self.plugin.terminate()
+        self.assertTrue(canceled.is_set())
 
     def test_nested_modal_is_ignored(self):
         self.plugin.script_toggle(None)
@@ -285,7 +311,7 @@ class LayerTests(unittest.TestCase):
         old = self.plugin.generation
         self.plugin.script_back(None)
         self.assertTrue(self.plugin.active)
-        self.assertIsNone(self.plugin.menuMode)
+        self.assertIsNone(self.plugin.mode)
         self.assertGreater(self.plugin.generation, old)
         self.assertEqual(self.plugin.tasks.qsize(), 0)
         self.plugin.script_up(None)
@@ -297,9 +323,9 @@ class LayerTests(unittest.TestCase):
         self.plugin.script_toggle(None)
         self.plugin.script_favorites(None)
         self.plugin._onGesture(SimpleNamespace(isModifier=False, normalizedIdentifiers=["kb:enter"]))
-        self.assertEqual(self.plugin.menuMode, "favorites")
+        self.assertEqual(self.plugin.mode, "favorites")
         self.plugin._onGesture(SimpleNamespace(isModifier=False, normalizedIdentifiers=["kb:b"]))
-        self.assertIsNone(self.plugin.menuMode)
+        self.assertIsNone(self.plugin.mode)
         self.assertTrue(self.plugin.active)
         self.plugin.script_battery(None)
         self.assertEqual(self.plugin.tasks.get_nowait()[1], "battery")

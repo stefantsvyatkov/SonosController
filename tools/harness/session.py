@@ -263,7 +263,7 @@ class Session:
     def mode(self):
         plugin = self.plugin
         if plugin.mode:
-            prefix = "menu:" if plugin.menuMode else ""
+            prefix = "menu:" if plugin.mode in self.package.MENU_MODES else ""
             return prefix + plugin.mode
         return "layer" if plugin.active else "off"
 
