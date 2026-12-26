@@ -393,6 +393,52 @@ class Storage(unittest.TestCase):
         again.load()
         self.assertEqual([e["title"] for e in again.favorites], ["Kept"])
 
+    def test_a_change_that_cannot_be_saved_does_not_happen_later(self):
+        """A failed removal used to be written for good by the next thing played."""
+        store = library.Library(self.path)
+        store.add_favorite(library.url_entry(STATION, "Kept"))
+        wanted = library.key(library.url_entry(STATION))
+        changes = (lambda: store.remove("favorites", wanted),
+                   lambda: store.rename("favorites", wanted, "Other"),
+                   lambda: store.add_favorite(library.url_entry(STATION + "2")))
+        for change in changes:
+            with (patch.object(library.os, "replace", side_effect=PermissionError(13, "in use")),
+                  self.assertLogs(library.log, "WARNING"),
+                  self.assertRaisesRegex(RuntimeError, "Could not save")):
+                change()
+            self.assertEqual([e["title"] for e in store.favorites], ["Kept"])
+        store.remember(library.url_entry(STATION + "3"))
+        again = library.Library(self.path)
+        again.load()
+        self.assertEqual([e["title"] for e in again.favorites], ["Kept"])
+        self.assertEqual(len(again.history), 1)
+
+    def test_what_played_is_kept_until_it_can_be_saved(self):
+        store = library.Library(self.path)
+        with patch.object(library.os, "replace", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(PermissionError):
+                store.remember(library.url_entry(STATION), media=STATION)
+        self.assertEqual(store.playing(STATION)["url"], STATION)
+        store.remember(library.url_entry(STATION + "2"))
+        again = library.Library(self.path)
+        again.load()
+        self.assertEqual(len(again.history), 2)
+
+    def test_one_damaged_list_leaves_the_other(self):
+        text = json.dumps({"favorites": None, "history": [library.url_entry(STATION, "Played")]})
+        self.path.write_text(text, encoding="utf-8")
+        store = library.Library(self.path)
+        store.add_favorite(library.url_entry(STATION, "New"))
+        self.assertEqual([e["title"] for e in store.history], ["Played"])
+        self.assertEqual(self.path.with_suffix(".json.bad").read_text(encoding="utf-8"), text)
+
+    def test_a_second_damaged_file_does_not_replace_the_first(self):
+        for text in ("{first", "{second"):
+            self.path.write_text(text, encoding="utf-8")
+            library.Library(self.path).load()
+        self.assertEqual(self.path.with_suffix(".json.bad").read_text(encoding="utf-8"), "{first")
+        self.assertEqual(self.path.with_suffix(".json.bad2").read_text(encoding="utf-8"), "{second")
+
     def test_invalid_entries_are_skipped(self):
         self.path.write_text(json.dumps({"favorites": [
             {"kind": "url", "title": "Good", "url": STATION},

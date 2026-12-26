@@ -15,12 +15,16 @@ had started, which is how Shift+F recognizes what the add-on is playing.
 """
 
 import json
+import logging
 import os
+import shutil
 import threading
 from pathlib import Path
 
 from .i18n import _
 from .util import valid_url
+
+log = logging.getLogger(__name__)
 
 #: The history keeps this many entries, newest first.
 HISTORY_SIZE = 50
@@ -105,19 +109,48 @@ class Library:
             self.loaded = True
             return
         except ValueError:
-            os.replace(self.path, self.path.with_suffix(".json.bad"))
+            os.replace(self.path, self._spare())
             self.loaded = True
             return
+        lists = [data.get("favorites", []), data.get("history", [])]
+        if not all(isinstance(entries, list) for entries in lists):
+            # One damaged list must not take the other with it.
+            shutil.copy2(self.path, self._spare())
+            lists = [entries if isinstance(entries, list) else [] for entries in lists]
+        self.favorites = [e for e in lists[0] if _valid(e)][:FAVORITES_SIZE]
+        self.history = [e for e in lists[1] if _valid(e)][:HISTORY_SIZE]
+        # Last, so that a failure above leaves the next call to read again.
         self.loaded = True
-        self.favorites = [e for e in data.get("favorites", []) if _valid(e)][:FAVORITES_SIZE]
-        self.history = [e for e in data.get("history", []) if _valid(e)][:HISTORY_SIZE]
 
-    def save(self):
-        data = {"favorites": self.favorites, "history": self.history}
+    def _spare(self):
+        """A free name for a damaged file, so that a second one never replaces the first."""
+        name = self.path.with_suffix(".json.bad")
+        number = 2
+        while name.exists():
+            name = self.path.with_suffix(f".json.bad{number}")
+            number += 1
+        return name
+
+    def _write(self, favorites, history):
+        data = {"favorites": favorites, "history": history}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(temporary, self.path)
+
+    def _change(self, name, entries):
+        """Keep a changed list only once it is on the disk.
+
+        Changed in memory first, a removal that could not be saved was reported
+        as failed and then written for good by the next thing played.
+        """
+        lists = {"favorites": self.favorites, "history": self.history, name: entries}
+        try:
+            self._write(**lists)
+        except OSError as error:
+            log.warning("Sonos: the library could not be saved", exc_info=True)
+            raise RuntimeError(_("Could not save your changes. Try again.")) from error
+        self.favorites, self.history = lists["favorites"], lists["history"]
 
     def _list(self, name):
         return self.favorites if name == "favorites" else self.history
@@ -129,15 +162,14 @@ class Library:
         """Put what just started at the top of the history; a replay keeps its name."""
         with self.lock:
             self.load()
-            wanted = key(entry)
-            old = self.find("history", wanted)
+            old = self.find("history", key(entry))
             entry = dict(entry, media=media or "")
             if old is not None:
                 entry["title"] = old["title"]
-                self.history.remove(old)
-            self.history.insert(0, entry)
-            del self.history[HISTORY_SIZE:]
-            self.save()
+            self.history = ([entry] + [e for e in self.history if e is not old])[:HISTORY_SIZE]
+            # Nobody asked for this one, so it stays in memory when it cannot be
+            # written now: the next change writes it.
+            self._write(self.favorites, self.history)
 
     def playing(self, media):
         """The newest history entry the speaker is still playing, if any."""
@@ -155,8 +187,8 @@ class Library:
                 return False
             if len(self.favorites) >= FAVORITES_SIZE:
                 raise RuntimeError(_("Local favorites are full. Remove some first."))
-            self.favorites.append({name: value for name, value in entry.items() if name != "media"})
-            self.save()
+            entry = {name: value for name, value in entry.items() if name != "media"}
+            self._change("favorites", self.favorites + [entry])
             return True
 
     def remove(self, name, wanted):
@@ -165,8 +197,7 @@ class Library:
             entry = self.find(name, wanted)
             if entry is None:
                 return False
-            self._list(name).remove(entry)
-            self.save()
+            self._change(name, [e for e in self._list(name) if e is not entry])
             return True
 
     def rename(self, name, wanted, title):
@@ -177,6 +208,6 @@ class Library:
                 return False
             # As long as a station's own name may be, so a paste cannot make
             # every visit to the list read out a page of text.
-            entry["title"] = title[:TITLE_SIZE]
-            self.save()
+            renamed = dict(entry, title=title[:TITLE_SIZE])
+            self._change(name, [renamed if e is entry else e for e in self._list(name)])
             return True
