@@ -89,22 +89,26 @@ class Library:
         return self._path
 
     def load(self):
-        """Read the file once; a damaged file is set aside rather than overwritten."""
+        """Read the file once; a damaged file is set aside rather than overwritten.
+
+        A file that cannot be opened (a backup holds it, say) is not damaged: the
+        error goes to the caller and the next call reads again, since going on
+        with empty lists would have the next save replace everything kept.
+        """
         if self.loaded:
             return
-        self.loaded = True
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Not a library")
         except FileNotFoundError:
+            self.loaded = True
             return
-        except (OSError, ValueError):
-            try:
-                os.replace(self.path, self.path.with_suffix(".json.bad"))
-            except OSError:
-                pass
+        except ValueError:
+            os.replace(self.path, self.path.with_suffix(".json.bad"))
+            self.loaded = True
             return
-        if not isinstance(data, dict):
-            return
+        self.loaded = True
         self.favorites = [e for e in data.get("favorites", []) if _valid(e)][:FAVORITES_SIZE]
         self.history = [e for e in data.get("history", []) if _valid(e)][:HISTORY_SIZE]
 

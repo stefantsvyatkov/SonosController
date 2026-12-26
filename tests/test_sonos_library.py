@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -372,6 +373,25 @@ class Storage(unittest.TestCase):
         store.add_favorite(library.url_entry(STATION))
         self.assertEqual(self.path.with_suffix(".json.bad").read_text(encoding="utf-8"), "{not json")
         self.assertEqual(len(store.favorites), 1)
+
+    def test_a_list_in_place_of_the_library_is_set_aside_too(self):
+        self.path.write_text("[1, 2]", encoding="utf-8")
+        store = library.Library(self.path)
+        store.add_favorite(library.url_entry(STATION))
+        self.assertEqual(self.path.with_suffix(".json.bad").read_text(encoding="utf-8"), "[1, 2]")
+
+    def test_a_file_held_by_another_program_is_never_replaced(self):
+        """A backup or a sync client may hold it for a moment; the lists in it are the user's."""
+        library.Library(self.path).add_favorite(library.url_entry(STATION, "Kept"))
+        store = library.Library(self.path)
+        with patch.object(Path, "read_text", side_effect=PermissionError(13, "in use")):
+            with self.assertRaises(PermissionError):
+                store.remember(library.url_entry(STATION + "2"))
+        self.assertFalse(self.path.with_suffix(".json.bad").exists())
+        store.remember(library.url_entry(STATION + "2"))
+        again = library.Library(self.path)
+        again.load()
+        self.assertEqual([e["title"] for e in again.favorites], ["Kept"])
 
     def test_invalid_entries_are_skipped(self):
         self.path.write_text(json.dumps({"favorites": [
