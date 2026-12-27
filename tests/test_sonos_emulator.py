@@ -578,6 +578,8 @@ class OptionalFFmpeg(EmulatorTest):
         self.assertEqual(shown, ["Downloaded 55 of 109 MB"])
         self.assertEqual(self.running.dialogs[-1].gauge.value, 50)
         self.assertEqual(heard, ["Playing Radio"], "what the user asked for is the whole answer")
+        # No key closed the dialog, but the window behind it is still not worth a word.
+        self.assertGreater(self.running.plugin.returnUntil, 0.0)
 
     def test_the_layer_leaves_the_keys_to_the_download(self):
         """Escape turned the layer off and left the download running."""

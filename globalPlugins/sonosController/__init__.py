@@ -937,7 +937,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 # still waiting to hear what happened to the stream.
                 self._announce(generation, str(refusal))
                 return
-            dialog = self.download = DownloadDialog(parent)
+            dialog = self.download = DownloadDialog(parent, self._expectReturn)
             try:
                 if not dialog.run():
                     self._stay(generation)

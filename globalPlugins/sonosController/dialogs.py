@@ -238,11 +238,13 @@ class DownloadDialog(wx.Dialog):
 
     An ordinary modal dialog, so Tab, Enter and Escape work as everywhere, and
     Cancel closes it at once: the download thread notices when it next can.
-    ``error`` is what went wrong, or None.
+    ``error`` is what went wrong, or None, and ``closing`` is called right
+    before it closes by itself, since no key announces that.
     """
 
-    def __init__(self, parent):
+    def __init__(self, parent, closing):
         super().__init__(parent, title=_("Downloading FFmpeg"))
+        self.closing = closing
         self.error = None
         self.canceled = threading.Event()
         self.percent = 0
@@ -291,6 +293,7 @@ class DownloadDialog(wx.Dialog):
 
     def finish(self):
         if not self.canceled.is_set():
+            self.closing()
             self.EndModal(wx.ID_OK)
 
 

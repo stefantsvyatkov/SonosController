@@ -584,6 +584,8 @@ def scenario_media(run):
             run.hear(r"^Playing Test Station$", "the station plays once FFmpeg is there", timeout=25)
             run.check("no word about the installation itself",
                       not any("installed" in u for u in run.since_mark()), repr(run.since_mark()))
+            run.check("the window behind the dialog is not said",
+                      not any(re.search(r"Desktop|Recycle Bin", u) for u in run.since_mark()), repr(run.since_mark()))
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")
 
 

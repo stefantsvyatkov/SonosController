@@ -226,7 +226,7 @@ class LocalFiles:
         shares = (server.find(uri) for server in servers)
         return next((share.entry for share in shares if share is not None), None)
 
-    def fills(self, player):
+    def replaceable(self, player):
         """Whether replacing the queue loses nothing: it is empty, or holds only files played from here."""
         size = player.queue_size
         if size == 0:
@@ -253,7 +253,7 @@ class LocalFiles:
         if canceled():
             return ""
         player = player.group.coordinator
-        if not replace and not self.fills(player):
+        if not replace and not self.replaceable(player):
             raise QueueInUse(player, entry)
         server = self.server_for(player)
         share, served = server.share(player, entry, paths)
