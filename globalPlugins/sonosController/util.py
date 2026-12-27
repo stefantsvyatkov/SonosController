@@ -19,7 +19,8 @@ def valid_url(text):
         return False
     try:
         parts = urlsplit(text)
-        return parts.scheme.lower() in ("http", "https") and bool(parts.hostname) and not parts.username
+        return (parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+                and parts.username is None and parts.password is None)
     except ValueError:
         return False
 

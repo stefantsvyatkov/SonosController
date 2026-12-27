@@ -69,7 +69,7 @@ class UrlTests(unittest.TestCase):
         self.assertTrue(urls.resolve_audio('http://example.com/list.m3u', get).url.endswith('/working'))
 
     def test_unsafe_urls_rejected(self):
-        for address in ['file:///music.mp3', 'http://user:password@example.com/a', 'http://example.com:99999/a', 'http://example.com/a\nb']:
+        for address in ['file:///music.mp3', 'http://user:password@example.com/a', 'http://:password@example.com/a', 'http://example.com:99999/a', 'http://example.com/a\nb']:
             with self.assertRaises(RuntimeError): urls.clean_url(address)
 
     def test_701_retries_only_play(self):

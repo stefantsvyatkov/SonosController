@@ -58,7 +58,18 @@ class Fetcher:
 
     def _build(self, ciphers=None):
         requests = vendors.requests()
-        session = requests.Session()
+
+        class Session(requests.Session):
+            def resolve_redirects(self, *args, **kwargs):
+                # Even told not to follow a redirect, Requests prepares the next
+                # request for Response.next, and reads the whole body to do so: a
+                # server could fill NVDA's memory or hold the worker with one.
+                return iter(())
+
+        session = Session()
+        # An address is played as it was typed; without this a .netrc on the
+        # computer would add its password to it.
+        session.auth = lambda request: request
         if ciphers is not None:
             import ssl
 

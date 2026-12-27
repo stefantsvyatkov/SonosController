@@ -6,8 +6,12 @@ so the handshake failed and the raw requests exception reached the user as
 "Command failed. Try again."
 """
 
+import http.server
+import os
 import ssl
 import sys
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -52,6 +56,68 @@ class NetworkMessages(unittest.TestCase):
         with self.assertRaises(urls.Canceled):
             urls.resolve_audio("https://example.com/a.mp3", get=refuse,
                                canceled=lambda: True)
+
+
+class RealRequests(unittest.TestCase):
+    """What the bundled Requests does by itself, against a server on this computer."""
+
+    def serve(self, handler):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def test_the_body_of_a_redirect_is_not_read(self):
+        """Requests reads it whole even when told not to follow, and this one never ends."""
+        sent = []
+
+        class Endless(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if self.path == "/audio":
+                    self.send_response(200)
+                    self.send_header("Content-Type", "audio/mpeg")
+                    self.end_headers()
+                    self.wfile.write(b"\xff\xfb" * 512)
+                    return
+                self.send_response(302)
+                self.send_header("Location", "/audio")
+                self.end_headers()
+                try:
+                    while len(sent) < 2000:
+                        self.wfile.write(b"x" * 65536)
+                        sent.append(1)
+                except OSError:
+                    pass
+
+        address = self.serve(Endless)
+        source = urls.resolve_audio(address + "/start")
+        self.assertEqual(source.url, address + "/audio")
+        self.assertLess(len(sent), 500)
+
+    def test_a_password_saved_on_the_computer_is_not_sent(self):
+        seen = []
+
+        class Audio(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.end_headers()
+
+        with tempfile.TemporaryDirectory() as folder:
+            netrc = Path(folder) / "netrc"
+            netrc.write_text("machine 127.0.0.1 login someone password secret\n", encoding="utf-8")
+            with patch.dict(os.environ, {"NETRC": str(netrc)}):
+                urls.resolve_audio(self.serve(Audio) + "/audio")
+        self.assertEqual(seen, [None])
 
 
 class LegacyTls(unittest.TestCase):
