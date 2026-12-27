@@ -13,6 +13,7 @@ file and the agent cannot drift apart silently: if they do, the test fails.
 
 import importlib
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -25,6 +26,8 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "globalPlugins" / "sonosController"
 AGENT = ROOT / "sandbox" / "SandboxAgent.ps1"
+RUNNER = ROOT / "sandbox" / "Run-Sandbox.ps1"
+DRIVER = ROOT / "sandbox" / "driver.py"
 
 #: The hook the agent appends, as it appends it.
 HOOK = [
@@ -145,6 +148,24 @@ class Staging(unittest.TestCase):
         # tree, which this staged copy deliberately does not have.
         with self.assertRaises(ImportError):
             vendors.load()
+
+
+class Runner(unittest.TestCase):
+    """``Run-Sandbox.ps1`` refuses a scenario its own list does not name."""
+
+    def choices(self, parameter):
+        found = re.search(r"\[ValidateSet\(([^)]*)\)\]\s*\[string\]\$" + parameter,
+                          RUNNER.read_text(encoding="utf-8"))
+        self.assertIsNotNone(found, parameter)
+        return set(re.findall(r'"([^"]+)"', found.group(1)))
+
+    def test_every_scenario_of_the_driver_can_be_asked_for(self):
+        scenarios = re.findall(r'^    "(\w+)": scenario_', DRIVER.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertGreater(len(scenarios), 1)
+        self.assertEqual(self.choices("Scenario"), set(scenarios))
+
+    def test_every_household_can_be_asked_for(self):
+        self.assertEqual(self.choices("Household"), {"default", "empty", "products", "media"})
 
 
 if __name__ == "__main__":

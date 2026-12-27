@@ -17,7 +17,7 @@
     found unmuted.
 
 .PARAMETER Scenario
-    A scenario of driver.py: smoke, pagekeys, alarms, settings, norooms, groups, products or library.
+    A scenario of driver.py: smoke, pagekeys, alarms, settings, norooms, groups, products, library or media.
 
 .PARAMETER Nvda
     NVDA versions to run on; each needs artifacts\sandbox\nvda\nvda_<version>.exe.
@@ -44,10 +44,10 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet("smoke", "pagekeys", "alarms", "settings", "norooms", "groups", "products", "library")]
+    [ValidateSet("smoke", "pagekeys", "alarms", "settings", "norooms", "groups", "products", "library", "media")]
     [string]$Scenario = "smoke",
     [string[]]$Nvda = @("2026.3"),
-    [ValidateSet("default", "empty", "products")]
+    [ValidateSet("default", "empty", "products", "media")]
     [string]$Household = "default",
     [string]$Python = ".tools\python313\python.exe",
     [string]$SpeechLog = "",
