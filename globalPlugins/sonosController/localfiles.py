@@ -232,21 +232,26 @@ class LocalFiles:
         """
         try:
             page = player.get_queue(0, QUEUE_PAGE)
-            state, seen = page.update_id, len(page)
+            first, seen = page.update_id, len(page)
             # The first track that is somebody else's settles it.
             while all(self.entry(track.resources[0].uri) is not None for track in page):
                 if seen >= page.total_matches:
-                    return (player.uid, state), True
+                    return (player.uid, first), True
                 page = player.get_queue(seen, QUEUE_PAGE)
-                if not page or page.update_id != state:
+                if not page or page.update_id != first:
                     break
                 seen += len(page)
-            return (player.uid, state), False
+            # The newest one: a queue that changed meanwhile is another queue.
+            return (player.uid, page.update_id), False
         except Exception as error:
             if transient(error):
                 raise
-            # Something in it SoCo cannot read is not the add-on's.
-            return (player.uid, None), False
+            # Something in it SoCo cannot read is not the add-on's.  Which queue
+            # it is can still be told, without reading what is in it.
+            answer = player.contentDirectory.Browse([
+                ("ObjectID", "Q:0"), ("BrowseFlag", "BrowseDirectChildren"), ("Filter", "*"),
+                ("StartingIndex", 0), ("RequestedCount", 1), ("SortCriteria", "")])
+            return (player.uid, int(answer["UpdateID"])), False
 
     def play(self, player, entry, canceled=lambda: False, agreed=None):
         """Replace the queue of ``player``'s group with a file or a folder and play it.

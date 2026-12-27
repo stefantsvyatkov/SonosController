@@ -31,161 +31,250 @@ li {
 
 <h1>Sonos Controller</h1>
 
-<p>Sonos Controller lets you control Sonos speakers using NVDA and your keyboard, without opening the Sonos app. It communicates with the speakers directly over your local network. The following features are supported:</p>
+<p>Sonos Controller lets you control your Sonos speakers from the keyboard without opening the Sonos app. It communicates directly with the speakers over your local network.</p>
+
+<p>The add-on supports the following features:</p>
 
 <ul>
 <li>Selecting a room or group, adjusting its volume, and muting or unmuting it.</li>
 <li>Controlling playback, skipping tracks, and seeking 10 seconds forward or backward.</li>
-<li>Announcing what is playing, elapsed and remaining track time, and the battery level of portable speakers.</li>
-<li>Grouping and ungrouping rooms, and transferring playback between rooms.</li>
-<li>Playing Sonos Favorites, internet audio streams, and music files stored on your computer.</li>
-<li>Keeping your own Local favorites and a history of what you played.</li>
+<li>Announcing what is playing, how much of a track has elapsed, and how much time remains.</li>
+<li>Checking the battery level of portable speakers.</li>
+<li>Grouping and ungrouping rooms and transferring playback between rooms.</li>
+<li>Playing Sonos Favorites, internet audio streams, and audio files stored on your computer.</li>
+<li>Saving Local favorites and keeping a playback history.</li>
 <li>Creating, editing, enabling, disabling, and deleting alarms.</li>
 <li>Setting a sleep timer.</li>
 <li>Adjusting supported speaker settings, including bass, treble, night mode, speech enhancement, and subwoofer level.</li>
 <li>Controlling shuffle, repeat, and crossfade for the Sonos queue.</li>
 </ul>
 
-<p>Sonos Controller requires NVDA 2026.2 or later. Your computer and Sonos speakers must be connected to the same local network. The add-on is currently available in English only.</p>
+<p>Sonos Controller requires NVDA 2026.2 or later. Your computer and Sonos speakers must be on the same local network. The add-on is available in English only.</p>
 
 <h2>How to use the add-on</h2>
 
-<p>Press NVDA+Shift+Control+S to activate the Sonos command layer. The add-on discovers your speakers and announces the selected room and its volume. Press the same shortcut again to deactivate the layer.</p>
+<p>Press NVDA+Shift+Control+S to turn on the Sonos command layer. The add-on finds your speakers and announces the selected room and its volume. If a group is selected, you hear the name and volume of each room in the group.</p>
 
-<p>While the layer is active, use the following keyboard commands. Keys that are not assigned to Sonos deactivate the layer and perform their usual actions. You can also press Escape to leave the layer.</p>
+<p>While the layer is on, you can use the following shortcuts:</p>
 
 <ul>
-<li>Left Arrow and Right Arrow - Select the previous or next room or group. Its volume is announced.</li>
+<li>Left Arrow and Right Arrow - Select the previous or next room or group.</li>
 <li>Up Arrow and Down Arrow - Increase or decrease the volume by 1%.</li>
 <li>Page Up and Page Down - Increase or decrease the volume by 5%.</li>
 <li>M - Mute or unmute the selected room or group.</li>
 <li>Space - Play or pause. Radio streams that cannot be paused are stopped instead.</li>
 <li>Control+Right Arrow and Control+Left Arrow - Skip to the next or previous track.</li>
 <li>Control+Shift+Right Arrow and Control+Shift+Left Arrow - Seek 10 seconds forward or backward.</li>
-<li>P - Announce what is playing. Press twice quickly to copy the track title and artist.</li>
+<li>P - Announce what is playing. Press twice quickly to copy the track title and artist to the clipboard, when available.</li>
 <li>E - Announce the elapsed track time.</li>
 <li>R - Announce the remaining track time.</li>
-<li>B - Announce the battery level of a portable speaker.</li>
-<li>G - Open room grouping.</li>
-<li>Shift+G - Ungroup the selected room group.</li>
-<li>T - Transfer playback to another room.</li>
-<li>F - Favorites: Sonos Favorites and Local favorites.</li>
-<li>Shift+F - Add what is playing to favorites: Local favorites for what the add-on started, Sonos Favorites for what the Sonos app started.</li>
-<li>H - History of what the add-on played.</li>
+<li>B - Announce the battery level and power source of each portable speaker in the selected room or group.</li>
+<li>F - Open Sonos Favorites and Local favorites.</li>
+<li>Shift+F - Add what is playing to favorites.</li>
+<li>H - Open your playback history.</li>
 <li>U - Play an internet radio stream or another audio URL.</li>
 <li>Control+F - Play an audio file or folder from your computer.</li>
-<li>A - Alarms.</li>
-<li>S - Sleep timer.</li>
-<li>Control+S - Speaker settings.</li>
-<li>Control+P - Queue settings: shuffle, repeat, and crossfade.</li>
+<li>G - Choose which rooms should play together.</li>
+<li>Shift+G - Ungroup the selected rooms immediately.</li>
+<li>T - Transfer playback to another room.</li>
+<li>A - Open alarms.</li>
+<li>S - Open the sleep timer.</li>
+<li>Control+S - Open speaker settings.</li>
+<li>Control+P - Open queue settings for shuffle, repeat, and crossfade.</li>
+<li>Escape - Close the current menu or, if no menu is open, turn off the layer.</li>
 </ul>
 
-<p>Available commands depend on the playback source. For example, an internet radio station may not support skipping tracks. The add-on announces when an operation is unavailable.</p>
+<p>The layer stays on until you turn it off. Press NVDA+Shift+Control+S again to turn it off from any menu. A key that has no function in the layer also turns it off and performs its usual action. In a dialog, the keys work as usual.</p>
 
-<p>G, T, F, H, A, S, Control+S, and Control+P open additional controls. Press the same shortcut again or Escape to close them. A Sonos command not used by the current menu closes that menu and performs its normal function.</p>
+<p>Some commands depend on what is playing. For example, you may be unable to skip tracks or seek within a radio stream. The add-on announces when a command is unavailable.</p>
 
-<h2>Groups</h2>
+<h2>Menus</h2>
 
-<p>Press G to group other rooms with the selected room, which must already be playing. Use Left Arrow and Right Arrow to browse available rooms, and Space to select or deselect them. Press Enter to apply the grouping. Playback continues across the group.</p>
+<p>Press the shortcut that opened a menu again or press Escape to return to the main layer. If you press a main layer shortcut that the menu does not use, the menu closes and the command runs immediately.</p>
 
-<p>Press Shift+G to ungroup the selected group. Playback continues in the original room; the other rooms stop playing and become separate rooms.</p>
+<h3>Favorites</h3>
 
-<p>Press T to transfer playback from the selected room to an available, ungrouped room. The source room must be playing on its own. Use Left Arrow and Right Arrow to select the destination, then press Space or Enter to confirm. The destination inherits the source room’s volume.</p>
-
-<p>In the grouping and transfer menus, Up Arrow and Down Arrow continue to adjust the volume.</p>
-
-<h2>Favorites, addresses and files</h2>
-
-<p>Press F to browse your favorites. They are in two sections: Sonos Favorites, which you share with the Sonos app, and Local favorites, which the add-on keeps on this computer. Use Left Arrow and Right Arrow to switch between the sections. Use Up Arrow and Down Arrow to select an item, or Page Up and Page Down to move five items at a time. Press Enter to play the selected favorite.</p>
-
-<p>Local favorites can hold audio URLs, audio files, and folders. To add one, play it with U or Control+F, then press Shift+F. The name is taken from the station when it provides one.</p>
-
-<p>When the speaker plays something started in the Sonos app, Shift+F adds it to Sonos Favorites instead: the station, or the album, playlist or song the queue was started with. TV, line-in and AirPlay cannot be added. To learn what the queue was started with, the add-on asks the speaker to report to NVDA, so if Windows Firewall prompts you, allow NVDA to communicate on private networks.</p>
-
-<p>In either section, press F2 to rename the selected item, or Delete to remove it after confirmation. A change to a Sonos Favorite is made for everyone in your home and also appears in the Sonos app.</p>
-
-<p>Press H to open the history of what the add-on played: Sonos Favorites, audio URLs, files, and folders. The newest item is first, and the history keeps the last 50. Press Enter to play the selected item again, Shift+F to add it to Local favorites, F2 to rename it, or Delete to remove it after confirmation.</p>
-
-<p>Files and folders in Local favorites and the history play only on this computer, while NVDA is running. If a file or folder has been moved or renamed, the add-on reports that it cannot be found.</p>
-
-<p>Press U to enter an audio URL, such as an internet radio stream. If your clipboard contains a link, the address field is filled in automatically. The add-on supports direct audio streams and M3U or PLS playlists, but not ordinary web pages.</p>
-
-<p>Press Control+F to select an audio file or a folder on your computer. Up to 1,000 audio files can be loaded from a folder and played in filename order. This replaces the existing Sonos queue. The add-on serves local audio to the speaker through NVDA, so NVDA must remain running and the computer must stay awake during playback. If Windows Firewall prompts you, allow NVDA to communicate on private networks.</p>
-
-<p>Some audio streams, particularly Ogg or Opus streams, may not play directly on Sonos speakers. When conversion is needed, the add-on can use FFmpeg. It asks for permission before downloading this free program (approximately 109 MB). The download can be canceled, and FFmpeg remains installed when the add-on is updated.</p>
-
-<h2>Alarms</h2>
-
-<p>Press A to manage alarms. Use Up Arrow and Down Arrow to select an alarm. Press Space to enable or disable it, Enter to edit it, N to create a new alarm, or Delete to remove it after confirmation.</p>
-
-<p>The alarm dialog initially focuses the hour field. Press Tab to move between the time, room, repeat schedule, volume, sound, and duration controls.</p>
+<p>Press F to open favorites. Sonos Favorites are shared with the Sonos app. Local favorites are stored in your NVDA configuration folder and can hold up to 500 audio URLs, files, and folders.</p>
 
 <ul>
-<li>In the hour and minute controls, Up Arrow increases the value. The value wraps to the beginning after reaching the maximum.</li>
-<li>Page Up and Page Down change the value by 5. Home and End move to the minimum and maximum.</li>
-<li>Custom duration values do not wrap beyond their minimum or maximum.</li>
-<li>New alarms are set to repeat once by default.</li>
+<li>Left Arrow and Right Arrow - Switch between Sonos Favorites and Local favorites. Each section remembers your position while the menu is open.</li>
+<li>Up Arrow and Down Arrow - Select an item.</li>
+<li>Page Up and Page Down - Move five items at a time.</li>
+<li>Enter - Play the selected item.</li>
+<li>F2 - Rename the selected item.</li>
+<li>Delete - Remove the selected item after confirmation.</li>
 </ul>
 
-<p>Alarms run according to the speaker’s clock.</p>
-
-<h2>Sleep timer</h2>
-
-<p>Press S to open the sleep timer. Use Left Arrow and Right Arrow to choose Off or a preset duration between 5 and 90 minutes. Press Down Arrow to select a custom duration between 1 and 90 minutes, then adjust it with Left Arrow and Right Arrow. Press Enter to apply the timer. If a timer is already running, it opens on the minutes left.</p>
-
-<h2>Speaker settings</h2>
-
-<p>Press Control+S to adjust the selected room’s speaker settings. Use Up Arrow and Down Arrow to browse settings. Left Arrow and Right Arrow apply changes immediately, while Page Up and Page Down adjust numeric values by 5. The add-on announces each speaker as you reach its settings. For grouped rooms, the list includes settings for each speaker.</p>
-
-<p>Only settings supported by the selected speaker are available. Depending on the model and configuration, these may include:</p>
+<p>Press Shift+F in the main layer to save what is playing. Where it is saved depends on how you started playback.</p>
 
 <ul>
-<li>Bass and treble adjustments from -10 to +10.</li>
-<li>Loudness, status light, and touch controls.</li>
-<li>Balance.</li>
-<li>Trueplay calibration, where available.</li>
-<li>Night mode, speech enhancement, and TV dialog sync on compatible home theater devices.</li>
-<li>Surround speaker settings and levels, when configured.</li>
-<li>Subwoofer settings and level, when configured.</li>
-<li>Subwoofer crossover frequency on an Amp.</li>
+<li>If you played an audio URL, file, or folder with the add-on, it is saved to Local favorites. A radio station is saved under its name when available.</li>
+<li>If you started playback in the Sonos app, the add-on saves the station or the album, playlist, or song that started the queue to Sonos Favorites.</li>
+<li>TV, line-in, and AirPlay cannot be added.</li>
 </ul>
 
-<p>Press Control+P to adjust shuffle, repeat, and crossfade. These settings are available when playback uses the Sonos queue.</p>
+<p>Adding, renaming, or removing a Sonos Favorite affects everyone who uses your Sonos system. The change also appears in the Sonos app.</p>
+
+<h3>History</h3>
+
+<p>Press H to open your playback history. It contains the last 50 distinct items played with the add-on, with the most recent first. Playing an item again moves it to the top and keeps any name you gave it.</p>
+
+<ul>
+<li>Up Arrow and Down Arrow - Select an item.</li>
+<li>Page Up and Page Down - Move five items at a time.</li>
+<li>Enter - Play the selected item again.</li>
+<li>Shift+F - Add the selected audio URL, file, or folder to Local favorites.</li>
+<li>F2 - Rename the selected item in your history.</li>
+<li>Delete - Remove the selected item from your history after confirmation.</li>
+</ul>
+
+<p>Renaming or removing an item in your history does not change your favorites. A Sonos Favorite in your history can be played again only if it is still available on the selected Sonos system.</p>
+
+<h3>Grouping</h3>
+
+<p>Press G while a room or group is playing to choose where playback should continue. The rooms currently playing together are already selected. You can add rooms, remove rooms, or move playback to a different set of rooms.</p>
+
+<ul>
+<li>Left Arrow and Right Arrow - Browse the rooms.</li>
+<li>Space - Select or deselect a room.</li>
+<li>Enter - Apply your selection. At least one room must be selected.</li>
+<li>Up Arrow, Down Arrow, Page Up, and Page Down - Adjust the volume as in the main layer.</li>
+</ul>
+
+<p>Press Shift+G in the main layer to ungroup the rooms without confirmation. If the group is playing, playback continues in the room that controls the group. The other rooms stop playing.</p>
+
+<h3>Transfer</h3>
+
+<p>Press T to transfer playback to another room. The current room must be playing on its own. Only rooms that are ungrouped and not playing are offered as destinations.</p>
+
+<ul>
+<li>Left Arrow and Right Arrow - Select the destination.</li>
+<li>Space or Enter - Transfer playback. The destination room takes the volume of the original room and becomes the selected room.</li>
+<li>Up Arrow, Down Arrow, Page Up, and Page Down - Adjust the volume of the original room before transferring playback.</li>
+</ul>
+
+<h3>Alarms</h3>
+
+<p>Press A to manage alarms on the selected Sonos system. Alarms are listed in order of start time and run according to the speaker’s clock.</p>
+
+<ul>
+<li>Up Arrow and Down Arrow - Select an alarm.</li>
+<li>Page Up and Page Down - Move five items at a time.</li>
+<li>Space - Enable or disable the selected alarm.</li>
+<li>Enter - Edit the selected alarm or create one if New alarm is selected.</li>
+<li>N - Create a new alarm from anywhere in the list.</li>
+<li>Delete - Remove the selected alarm after confirmation.</li>
+</ul>
+
+<p>The alarm dialog opens on the hour field. Press Tab to move between controls. Set the time, room, repeat schedule, volume, sound, and duration. You can also enable or disable the alarm and choose whether to include grouped rooms.</p>
+
+<p>New alarms are enabled by default and sound only once. To repeat an alarm on specific days, choose Selected days and use Space to check or uncheck each day.</p>
+
+<p>For the alarm sound, choose the Sonos chime, an audio URL, or a Sonos Favorite. For supported albums and playlists, you can also choose the play mode. An audio URL used for an alarm must be playable directly by the speaker.</p>
+
+<p>In the hour and minute fields, Up Arrow increases the value and Down Arrow decreases it. Page Up and Page Down change it by 5. The time wraps around at either end. The duration stops at its minimum and maximum values.</p>
+
+<p>Choose Save to apply your changes or press Escape to cancel.</p>
+
+<h3>Sleep timer</h3>
+
+<p>Press S to set a sleep timer for the selected room or group. Playback stops when the timer expires. If a timer is already running, the menu opens on the remaining time.</p>
+
+<ul>
+<li>Up Arrow and Down Arrow - Switch between preset and custom durations.</li>
+<li>Left Arrow and Right Arrow - Choose Timer off or a preset duration from 5 to 90 minutes in 5-minute steps. For a custom duration, adjust the time from 1 to 90 minutes in 1-minute steps.</li>
+<li>Page Up and Page Down - Increase or decrease a custom duration by 5 minutes or move five presets at a time.</li>
+<li>Enter - Apply the selected duration or turn off the timer.</li>
+</ul>
+
+<h3>Speaker settings</h3>
+
+<p>Press Control+S to open speaker settings. If a group is selected, you can adjust each room separately. The add-on announces the room and speaker model when you reach its settings.</p>
+
+<ul>
+<li>Up Arrow and Down Arrow - Browse the settings.</li>
+<li>Left Arrow and Right Arrow - Decrease or increase a value, or turn a setting off or on.</li>
+<li>Page Up and Page Down - Increase or decrease a numeric value by 5.</li>
+</ul>
+
+<p>Changes take effect immediately. Available settings depend on the speaker model and configuration.</p>
+
+<ul>
+<li>Room volume and mute.</li>
+<li>Bass and treble from -10 to +10, loudness, and balance.</li>
+<li>Status light and touch controls.</li>
+<li>Trueplay calibration on or off.</li>
+<li>Night mode, speech enhancement, and TV dialog sync on home theater speakers.</li>
+<li>Surround speakers on or off, ambient or full music playback, and separate levels for TV and music.</li>
+<li>Subwoofer on or off, subwoofer level, and crossover frequency on Sonos Amp.</li>
+</ul>
+
+<h3>Queue settings</h3>
+
+<p>Press Control+P while the Sonos queue is selected to adjust shuffle, repeat, and crossfade, where supported. Use Up Arrow and Down Arrow to browse the settings and Left Arrow and Right Arrow to change them. Repeat can be set to Off, All, or One. Changes take effect immediately.</p>
+
+<h2>Audio URLs and files</h2>
+
+<p>Press U to enter an HTTP or HTTPS audio URL. If the clipboard contains a valid URL, the address field is filled in automatically. You can use a direct audio stream, an M3U or PLS playlist, or an HLS stream. Ordinary web pages and URLs containing a username or password are not supported.</p>
+
+<p>Some streams, particularly those using Ogg or Opus, may require conversion. The add-on can use FFmpeg, a free program. If a suitable copy is unavailable, the add-on asks whether to download it (about 109 MB). Press Escape to cancel the download. When installation is complete, the add-on tries to play the stream again automatically.</p>
+
+<p>The downloaded copy of FFmpeg is stored in your NVDA configuration folder and remains available after add-on updates. Only one stream can be converted at a time. Starting another conversion stops the previous one, even if it is playing in a different room.</p>
+
+<p>Press Control+F to play a file or folder from your computer. Choose File or Folder, then enter the path or select Browse. For a folder, you can also check Include subfolders. Choose Play to start playback.</p>
+
+<p>A folder can contain up to 1,000 supported audio files, including any selected subfolders. Files are added to the queue in filename order, with numbers sorted naturally.</p>
+
+<p>Playing a file or folder replaces the Sonos queue in the selected room or group. The add-on asks for confirmation unless the queue is empty or contains only files supplied by the add-on. No is the default.</p>
+
+<p>For local files and streams converted with FFmpeg, keep NVDA running and your computer awake. You can turn off the Sonos command layer without stopping playback.</p>
 
 <h2>Supported speakers</h2>
 
-<p>The add-on supports Sonos devices that are accessible through local network control, including:</p>
+<p>Sonos Controller works with Sonos devices that allow control over the local network. Supported models include the following.</p>
 
 <ul>
-<li>Speakers: Era 100, Era 300, Era 100 Pro, Five, One and One SL, and the IKEA SYMFONISK speakers.</li>
-<li>Portable speakers: Move 2, Move, Roam 2, Roam and Roam SL.</li>
-<li>Soundbars: Arc Ultra, Beam Ultra, Arc, Beam and Ray, with or without surround speakers and a subwoofer.</li>
-<li>Subwoofers: Sub 4, Sub Mini and Sub, as part of a room.</li>
-<li>Components: Amp, Amp Multi, Port and Connect.</li>
-<li>Older speakers that still work with the Sonos S1 app.</li>
+<li>Speakers - Era 100, Era 300, Era 100 Pro, Five, One, One SL, and IKEA SYMFONISK speakers.</li>
+<li>Portable speakers - Move 2, Move, Roam 2, Roam, and Roam SL.</li>
+<li>Soundbars - Arc Ultra, Beam Ultra, Arc, Beam, and Ray.</li>
+<li>Subwoofers - Sub 4, Sub Mini, and Sub, when paired with other speakers in a room.</li>
+<li>Components - Amp, Amp Multi, Port, and Connect.</li>
+<li>Older speakers that work with the Sonos S1 app.</li>
 </ul>
 
 <h2>Notes</h2>
 
 <ul>
-<li>A stereo pair is treated as one room. The same applies to a soundbar with bonded surround speakers or a subwoofer.</li>
-<li>Portable speakers that are asleep or disconnected from the network may not appear. Reactivate the Sonos layer once they are available.</li>
-<li>To discover newly added speakers, deactivate and reactivate the Sonos layer.</li>
-<li>The add-on caches speaker information to speed up subsequent connections.</li>
+<li>The add-on remembers the last selected room. If that room is unavailable, it selects the first available room or group.</li>
+<li>A stereo pair is treated as one room. The same applies to a soundbar with surround speakers or a subwoofer.</li>
+<li>If a speaker is asleep or disconnected, it may be missing from the list. Once it is available, turn the layer off and on again. You can also do this after adding a speaker.</li>
+<li>If you have separate Sonos systems on the same network, you can control rooms in either system. Grouping, transfers, and alarm room selection are limited to rooms in the same system.</li>
+<li>Pressing Escape during grouping, ungrouping, or a transfer may leave some changes in place. The add-on announces the outcome.</li>
+<li>Local favorites and playback history are stored in your NVDA configuration folder and survive add-on updates. File and folder entries refer to their original locations. If you move or rename a file or folder, add it again.</li>
+<li>Local files, streams converted with FFmpeg, and saving an album or playlist from the Sonos queue with Shift+F require incoming connections from your speakers. If Windows Firewall prompts you, allow NVDA to communicate on private networks.</li>
 <li>Sonos controls are unavailable on secure screens, including the Windows sign-in screen.</li>
 </ul>
 
 <h2>Limitations</h2>
 
 <ul>
-<li>You cannot browse music services such as Spotify from the add-on. To access music from these services, save it as a Sonos Favorite in the Sonos app, then use F to play it.</li>
-<li>TV and line-in sources must be selected through the Sonos app.</li>
+<li>You cannot browse music services such as Spotify within the add-on. You can play supported items from these services by saving them as Sonos Favorites in the Sonos app and opening them with F.</li>
+<li>The add-on cannot switch the playback source to TV or line-in.</li>
+<li>Volume controls are unavailable on devices configured for fixed line output. You can change the line output setting in the Sonos app.</li>
 <li>Sonos Ace headphones are not supported.</li>
 </ul>
 
+<h2>Changelog</h2>
+
+<h3>Version 2026.12.27</h3>
+
+<ol>
+<li>First public version.</li>
+</ol>
+
 <h2>Final Clarifications</h2>
 
-<p>This add-on was developed with the assistance of Claude. It is distributed under the GNU General Public License, version 2 or later.</p>
+<p>This add-on was developed with the assistance of the language models Claude and ChatGPT. It is distributed under the GNU General Public License, version 2 or later.</p>
 
 </body>
 </html>

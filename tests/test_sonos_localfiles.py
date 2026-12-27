@@ -147,13 +147,37 @@ class LocalFileTests(unittest.TestCase):
             with self.assertRaises(localfiles.QueueInUse):
                 files.play(room, {"path": str(self.root)})
 
+    def test_a_queue_that_changes_while_it_is_read_is_another_queue(self):
+        (self.root / "track 3.mp3").write_bytes(b"audio")
+        files = self.local()
+        room = Room("Living Room")
+        files.play(room, {"path": str(self.root)})
+        before = (room.uid, room.get_queue(0, 1).update_id)
+        read = Room.get_queue
+
+        def changing(self, start, count):
+            page = read(self, start, count)
+            self.queue = [*self.queue, track("x-file-cifs://nas/song.mp3")]
+            return page
+
+        with patch.object(localfiles, "QUEUE_PAGE", 1), patch.object(Room, "get_queue", changing):
+            with self.assertRaises(localfiles.QueueInUse) as question:
+                files.play(room, {"path": str(self.file)}, agreed=before)
+        self.assertNotEqual(question.exception.state, before)
+
     def test_a_queue_nobody_can_read_is_asked_about(self):
         room = Room("Living Room")
+        room.contentDirectory = SimpleNamespace(Browse=lambda arguments: {"UpdateID": str(update)})
         with patch.object(Room, "get_queue", side_effect=ValueError("odd metadata")):
+            update = 7
             with self.assertRaises(localfiles.QueueInUse) as question:
                 self.local().play(room, {"path": str(self.file)})
-            self.assertEqual(self.local().play(room, {"path": str(self.file)}, agreed=question.exception.state),
-                             "Playing track 2")
+            agreed = question.exception.state
+            update = 8  # Another queue by the time the user answers, just as unreadable.
+            with self.assertRaises(localfiles.QueueInUse):
+                self.local().play(room, {"path": str(self.file)}, agreed=agreed)
+            update = 7
+            self.assertEqual(self.local().play(room, {"path": str(self.file)}, agreed=agreed), "Playing track 2")
         with patch.object(Room, "get_queue", side_effect=TimeoutError()), self.assertRaises(TimeoutError):
             self.local().play(room, {"path": str(self.file)})
 

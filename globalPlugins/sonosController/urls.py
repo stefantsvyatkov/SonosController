@@ -142,6 +142,10 @@ def clean_url(url):
 URL_SAFE = "/%:@!$&'()*+,;=-._~?[]"
 
 
+class HomeAddress(RuntimeError):
+    """Something on the internet leads into the local network."""
+
+
 def _at_home(address):
     """Whether an address leads to this computer or into the local network."""
     try:
@@ -172,7 +176,7 @@ def resolve_audio(url, get=None, canceled=lambda: False):
         # A list or a redirect from the internet has no business at home; an
         # address the user gave, and what it leads to there, does.
         if depth and _at_home(address) and not _at_home(clean_url(url)):
-            raise RuntimeError(_("The audio URL points to your local network."))
+            raise HomeAddress(_("A link from the internet to your local network was blocked."))
         if address in visited or depth > 4:
             raise RuntimeError(_("Playlist or redirect loop detected."))
         visited = visited | {address}
@@ -244,15 +248,17 @@ def resolve_audio(url, get=None, canceled=lambda: False):
                     extension = os.path.splitext(urlsplit(target).path.lower())[1]
                     return 2 if extension in (".ogg", ".opus") else 0 if extension in (".mp3", ".aac", ".m3u8") else 1
                 entries.sort(key=priority)
-                last_error = None
+                errors = []
                 for target in entries[:8]:
                     try:
                         return resolve(target, depth + 1, visited)
                     except Canceled:
                         raise
                     except Exception as error:
-                        last_error = error
-                raise RuntimeError(_("Playlist contains no reachable audio URL.")) from last_error
+                        errors.append(error)
+                if errors and all(isinstance(error, HomeAddress) for error in errors):
+                    raise errors[-1]
+                raise RuntimeError(_("Playlist contains no reachable audio URL.")) from (errors or [None])[-1]
             if mime and not (mime.startswith("audio/") or mime in ("application/ogg", "application/octet-stream", "binary/octet-stream")):
                 raise RuntimeError(_("The URL does not return audio."))
             # An Ogg stream may be Opus, which no speaker plays: knowing it now

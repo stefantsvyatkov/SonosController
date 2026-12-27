@@ -60,11 +60,9 @@ class UrlTests(unittest.TestCase):
             if url.endswith('/moved'):
                 return Response(url, 'audio/mpeg', status=302, Location='http://127.0.0.1:8080/x')
             return Response(url, 'audio/mpeg')
-        with self.assertRaisesRegex(RuntimeError, 'no reachable') as refused:
-            urls.resolve_audio('http://example.com/list.m3u', get=get)
-        self.assertEqual(str(refused.exception.__cause__), 'The audio URL points to your local network.')
-        with self.assertRaisesRegex(RuntimeError, 'points to your local network'):
-            urls.resolve_audio('http://example.com/moved', get=get)
+        for address in ('http://example.com/list.m3u', 'http://example.com/moved'):
+            with self.assertRaisesRegex(RuntimeError, 'to your local network was blocked'):
+                urls.resolve_audio(address, get=get)
         self.assertEqual(asked, ['http://example.com/list.m3u', 'http://example.com/moved'])
         # The user's own server at home may do both.
         self.assertEqual(urls.resolve_audio('http://192.168.1.5/list.m3u', get=get).url, 'http://192.168.1.1/reboot')
