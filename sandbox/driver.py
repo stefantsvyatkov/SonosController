@@ -530,6 +530,63 @@ def scenario_library(run):
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")
 
 
+def play_file(run, path):
+    """Control+F, with the path typed into its field, up to the Play button."""
+    if not open_dialog(run, "control+f", "Play local audio on Living Room", r"Open", "Control+F opens its dialog"):
+        return False
+    tab_to(run, r"Path", "Tab reaches the path")
+    press("control+a")
+    type_text(path)
+    return True
+
+
+def play_station(run, name):
+    """U with the station's address, up to the question about FFmpeg."""
+    if not open_dialog(run, "u", "Play URL on Living Room", r"Audio address", "U opens its dialog"):
+        return False
+    press("control+a")
+    type_text("http://127.0.0.1:8765/live.ogg")
+    return open_dialog(run, "enter", "Sonos Controller",
+                       r"rejected the audio format.*FFmpeg may be able to play this stream", name)
+
+
+def scenario_media(run):
+    """The question before a queue is replaced, and the FFmpeg download as NVDA reads it."""
+    if not run.wait_for_nvda():
+        return
+    if not enter_layer(run):
+        return
+    if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
+        if open_dialog(run, "enter", "Local audio", r"Replace the current queue in Living Room\?",
+                       "a queue is replaced only after a question"):
+            run.press_and_hear("enter", r"^Sonos$", "No is the default")
+            quiet_return(run, "after No nothing else is said")
+    if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
+        if open_dialog(run, "enter", "Local audio", r"Replace the current queue", "the question comes again"):
+            run.press_and_hear("y", r"^Playing Alarm01$", "Yes plays the file")
+            quiet_return(run, "what plays is not cut, and the window behind not said")
+    if play_file(run, r"C:\Windows\Media\Alarm02.wav"):
+        run.press_and_hear("enter", r"^Playing Alarm02$", "the add-on's own queue is replaced without a question")
+    run.press_and_hear("shift+f", r"^Added Alarm02 to Local favorites\.$", "Shift+F knows the file")
+    if play_station(run, "a refused stream offers FFmpeg"):
+        if open_dialog(run, "y", "Downloading FFmpeg", r"Cancel|Downloaded", "Yes opens the download"):
+            time.sleep(1)
+            run.check("the download dialog says what it does and its button",
+                      any("Downloading FFmpeg" in u for u in run.since_mark())
+                      and any("Cancel" in u for u in run.since_mark()), repr(run.since_mark()))
+            run.press_and_hear("escape", r"^Sonos$", "Escape cancels the download, not the layer")
+            quiet_return(run, "after Cancel nothing else is said")
+    run.press_and_hear("up", r"percent", "the layer is still on")
+    if play_station(run, "the offer comes again"):
+        if open_dialog(run, "y", "Downloading FFmpeg", r"Cancel|Downloaded", "Yes opens the download again"):
+            run.cut_mark = len(run.log.cuts())
+            run.mark = len(run.log.speech())
+            run.hear(r"^Playing Test Station$", "the station plays once FFmpeg is there", timeout=25)
+            run.check("no word about the installation itself",
+                      not any("installed" in u for u in run.since_mark()), repr(run.since_mark()))
+    run.press_and_hear(TOGGLE, r".", "the layer toggles off")
+
+
 SCENARIOS = {
     "smoke": scenario_smoke,
     "pagekeys": scenario_pagekeys,
@@ -539,6 +596,7 @@ SCENARIOS = {
     "groups": scenario_groups,
     "products": scenario_products,
     "library": scenario_library,
+    "media": scenario_media,
 }
 
 

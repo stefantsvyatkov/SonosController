@@ -323,6 +323,7 @@ add-on and real key presses.
 .\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.3
 .\sandbox\Run-Sandbox.ps1 -Scenario norooms -Household empty
 .\sandbox\Run-Sandbox.ps1 -Scenario products -Household products
+.\sandbox\Run-Sandbox.ps1 -Scenario media -Household media
 .\sandbox\Run-Sandbox.ps1 -Stop
 ```
 
@@ -364,6 +365,10 @@ Scenarios:
 - `library` - F's two sections, a Sonos favorite renamed and removed, another played, Shift+F knowing it is one,
   found in H, F2 renaming it in NVDA's own reading of the dialog, and Delete asking first (Enter keeps, Y removes).
   After each dialog closes the result is said whole and nothing of the window behind it; Escape and No say the entry.
+
+- `media` - with `-Household media`: Control+F asks before it replaces a queue (No keeps it) and not when the queue is
+  the add-on's own, a refused station offers FFmpeg, Escape in the download dialog cancels it and leaves the layer on,
+  and the station plays once a stand-in for the download ends. The real download is not tried here.
 
 Every scenario also fails if NVDA logged an error or left a crash dump; the agent keeps the log written while NVDA
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.

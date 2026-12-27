@@ -19,6 +19,8 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "globalPlugins" / "sonosController"
@@ -112,6 +114,29 @@ class Staging(unittest.TestCase):
         vendors = importlib.import_module(f"{self.name}.vendors")
         discovery = importlib.import_module(f"{self.name}.discovery")
         self.assertEqual(discovery.discover_rooms(vendors.soco()), [])
+
+    def test_the_media_household_refuses_its_station_until_ffmpeg_is_there(self):
+        os.environ["SONOS_SIM"] = "media"
+        self.addCleanup(os.environ.pop, "SONOS_SIM", None)
+        vendors = importlib.import_module(f"{self.name}.vendors")
+        ffmpeg = importlib.import_module(f"{self.name}.ffmpeg")
+        relay_urls = importlib.import_module(f"{self.name}.relay_urls")
+        household = sys.modules[f"{self.name}._sandbox_household"]
+        living = vendors.soco().discover()[0]
+        self.addCleanup(household.household().station.server_close)
+        self.addCleanup(household.household().station.shutdown)
+        self.assertEqual(living.queue_size, 1)
+        address = f"http://127.0.0.1:{household.STATION_PORT}/live.ogg"
+        with urlopen(address, timeout=5) as response:
+            source = relay_urls.AudioSource(address, "radio", response.headers["Content-Type"],
+                                            response.headers["icy-name"])
+        # The bundled Requests is not in this staged copy, so the lookup is skipped.
+        with patch.object(relay_urls, "resolve_audio", return_value=source):
+            with self.assertRaisesRegex(relay_urls.NeedsFFmpeg, "rejected the audio format"):
+                relay_urls.play_url(living, address)
+            with patch.object(household.time, "sleep"):
+                ffmpeg.install(lambda done, total: None)
+            self.assertEqual(relay_urls.play_url(living, address), "Playing Test Station")
 
     def test_without_the_variable_the_staged_add_on_is_untouched(self):
         """The hook is inert, so the staged package is the published one."""

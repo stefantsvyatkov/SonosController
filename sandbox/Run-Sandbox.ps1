@@ -23,7 +23,7 @@
     NVDA versions to run on; each needs artifacts\sandbox\nvda\nvda_<version>.exe.
 
 .PARAMETER Household
-    "default" (the household the host tests use), "empty" (no speakers, for norooms) or
+    "default" (the household the host tests use), "empty" (no speakers, for norooms), "media" (for media) or
     "products" (one of every kind of Sonos product, for products).
 
 .PARAMETER SpeechLog
@@ -39,6 +39,7 @@
     .\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.2
     .\sandbox\Run-Sandbox.ps1 -Scenario norooms -Household empty
     .\sandbox\Run-Sandbox.ps1 -Scenario products -Household products
+    .\sandbox\Run-Sandbox.ps1 -Scenario media -Household media
     .\sandbox\Run-Sandbox.ps1 -Stop
 #>
 [CmdletBinding()]
