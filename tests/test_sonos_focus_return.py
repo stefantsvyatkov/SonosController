@@ -81,6 +81,17 @@ class FocusReturn(LibraryTest):
         self.rename()
         self.assertEqual(self.session.return_focus(other=True), WINDOW)
 
+    def test_another_program_in_the_middle_of_the_return_is_said(self):
+        self.rename()
+        back, other = (types.SimpleNamespace(processID=os.getpid() + n) for n in (1, 2))
+        speech = self.session.speech_module
+        plugin = self.session.plugin
+        plugin.event_foreground(back, lambda: None)
+        self.assertEqual(self.mode(), speech.SpeechMode.off)
+        plugin.event_foreground(other, lambda: speech.speakMessage("Mail"))
+        plugin.event_gainFocus(other, lambda: speech.speakMessage("Inbox"))
+        self.assertEqual(self.session.speech.drain(), ["Mail", "Inbox"])
+
     def test_leaving_the_layer_while_speech_is_held_brings_it_back(self):
         for leave in (lambda plugin: plugin.script_exit(None), lambda plugin: plugin.terminate()):
             self.setUp()

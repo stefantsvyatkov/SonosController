@@ -23,21 +23,40 @@ FORMAT_REFUSALS = (
 )
 
 
+class NeedsFFmpeg(Exception):
+    """The speaker refused a stream that conversion might have played.
+
+    Its text is what went wrong without FFmpeg, so whoever offers the download
+    can say that as well as what may help.
+    """
+
+
 def fallback_allowed(error):
     code = str(getattr(error, "error_code", ""))
     return code in ("703", "704", "714", "716", "737", "738", "739") or str(error) in FORMAT_REFUSALS
 
 
+def _problem(source, error):
+    """The refusal in words, as it is said when there is no conversion."""
+    try:
+        _raise_direct_error(source, error)
+    except Exception as described:
+        code = getattr(described, "error_code", None)
+        return str(described) if code is None else _("Command unavailable. Sonos error {code}.").format(code=code)
+
+
 def play_url(player, url, canceled=lambda: False, progress=lambda message: None,
-             relay=None, relay_clients=()):
-    """Try Sonos directly, then the isolated remux and transcode stages."""
+             find_relay=lambda: None, relay_clients=()):
+    """Try Sonos directly, then the isolated remux and transcode stages.
+
+    ``find_relay`` is asked only after a refusal conversion can help with: most
+    addresses play as they are, and looking for FFmpeg starts a program.
+    """
     try:
         source = resolve_audio(url, canceled=canceled)
         if canceled():
             return ""
         player = player.group.coordinator
-        if relay is not None:
-            relay.stop()
         direct_error = None
         if source.mime == "audio/opus":
             direct_error = RuntimeError(_("Direct Sonos URL playback does not support Opus."))
@@ -49,8 +68,11 @@ def play_url(player, url, canceled=lambda: False, progress=lambda message: None,
                 return ""
             except Exception as error:
                 direct_error = error
-        if relay is None or not relay.available or not fallback_allowed(direct_error):
+        if not fallback_allowed(direct_error):
             _raise_direct_error(source, direct_error)
+        relay = find_relay()
+        if relay is None:
+            raise NeedsFFmpeg(_problem(source, direct_error)) from direct_error
         progress(_("Converting locally."))
         last_error = direct_error
         for mode in fallback_modes(source):

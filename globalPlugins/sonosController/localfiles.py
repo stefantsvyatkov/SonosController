@@ -2,39 +2,38 @@
 
 import os
 import re
-import secrets
-import socket
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, quote
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlsplit
 
+from .grouping import member_ids
 from .i18n import _
+from .serving import Holder, Server, local_address, new_route
 from . import vendors
 
 #: Refuse folders bigger than this; each batch of 16 is one speaker request.
 MAX_FILES = 1000
 #: Tracks per AddMultipleURIsToQueue request, as SoCo chunks them.
 QUEUE_BATCH = 16
+#: How many things played earlier stay served: one for each room that may still
+#: be playing its own files.
+MAX_SHARES = 16
 
 MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav",
         ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "application/ogg",
         ".wma": "audio/x-ms-wma", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
 
 
-def local_address(player):
-    """This computer's address on the network that reaches ``player``."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
-        route.connect((player.ip_address, 1400))
-        return route.getsockname()[0]
+class QueueInUse(Exception):
+    """The room has a queue the files would replace, so the user decides."""
 
-
-def served_here(player, uri):
-    """Whether ``uri`` is a file or a relayed stream this computer serves to ``player``."""
-    try:
-        return urlsplit(uri).hostname == local_address(player)
-    except (OSError, ValueError):
-        return False
+    def __init__(self, player, entry):
+        super().__init__()
+        self.player = player
+        self.entry = entry
+        self.room = player.player_name
+        self.members = member_ids(player.group)
 
 
 def audio_files(path, recursive=False):
@@ -83,11 +82,23 @@ def byte_range(header, size):
     return start, end, True
 
 
+class Share(Holder):
+    """The files of one file or folder that was played, and who plays them."""
+
+    def __init__(self, player, entry):
+        super().__init__(player)
+        self.entry = entry
+        self.files = {}
+        self.requested = set()
+
+    def was_requested(self, url):
+        return urlsplit(url).path in self.requested
+
+
 class AudioServer:
     def __init__(self, address):
-        self.files = {}
+        self.shares = []
         self.lock = threading.Lock()
-        self.accessed = set()
         owner = self
         class Handler(BaseHTTPRequestHandler):
             def setup(self):
@@ -100,12 +111,12 @@ class AudioServer:
             def do_GET(self):
                 self.serve(True)
             def serve(self, body):
-                with owner.lock:
-                    entry = owner.files.get(urlsplit(self.path).path)
-                if entry is None:
+                route = urlsplit(self.path).path
+                share = owner.find(self.path)
+                if share is None:
                     self.send_error(404)
                     return
-                filename, mime = entry
+                filename, mime = share.files[route]
                 try:
                     file = open(filename, "rb")
                 except OSError:
@@ -130,8 +141,8 @@ class AudioServer:
                         self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                     self.end_headers()
                     if body:
-                        with owner.lock:
-                            owner.accessed.add(urlsplit(self.path).path)
+                        share.client = self.client_address[0]
+                        share.requested.add(route)
                         file.seek(start)
                         left = end - start + 1
                         try:
@@ -143,41 +154,46 @@ class AudioServer:
                                 left -= len(data)
                         except (OSError, ConnectionError):
                             pass
-        self.server = ThreadingHTTPServer((address, 0), Handler)
-        self.server.daemon_threads = True
-        self.server.block_on_close = False
-        self.thread = threading.Thread(target=self.server.serve_forever, name="SonosAudioHTTP", daemon=True)
-        self.thread.start()
+        self.server = Server(address, Handler, "SonosAudioHTTP")
 
-    def forget_all(self):
-        """Stop serving everything queued earlier.
+    def find(self, url):
+        """What the address belongs to, or None when it is not served any more."""
+        route = urlsplit(url).path
+        with self.lock:
+            return next((share for share in self.shares if route in share.files), None)
 
-        Routes used to accumulate for the whole NVDA session, which both grew
-        without bound and kept old files reachable long after playback.
+    def share(self, player, entry, paths):
+        """Serve ``paths`` to the speakers; returns the share and an address and type for each."""
+        share = Share(player, entry)
+        address, port = self.server.server_address
+        served = []
+        for path in paths:
+            filename = os.path.realpath(path)
+            mime = MIME.get(os.path.splitext(filename)[1].lower())
+            if mime is None or not os.path.isfile(filename):
+                raise RuntimeError(_("Unsupported audio file."))
+            route = new_route(os.path.basename(filename))
+            share.files[route] = (filename, mime)
+            served.append((f"http://{address}:{port}{route}", mime))
+        with self.lock:
+            self.shares = self.shares[1 - MAX_SHARES:] + [share]
+        return share, served
+
+    def forget(self, share):
+        with self.lock:
+            self.shares = [other for other in self.shares if other is not share]
+
+    def replaced(self, player, share):
+        """``share`` has taken the queue of ``player``: what it played before is over.
+
+        What another room plays stays, or its next track would have nothing to
+        load.
         """
         with self.lock:
-            self.files.clear()
-            self.accessed.clear()
-
-    def register(self, filename):
-        filename = os.path.realpath(filename)
-        extension = os.path.splitext(filename)[1].lower()
-        if extension not in MIME or not os.path.isfile(filename):
-            raise RuntimeError(_("Unsupported audio file."))
-        route = "/" + secrets.token_urlsafe(24) + "/" + quote(os.path.basename(filename), safe="")
-        with self.lock:
-            self.files[route] = (filename, MIME[extension])
-        address, port = self.server.server_address
-        return f"http://{address}:{port}{route}", MIME[extension]
-
-    def was_requested(self, url):
-        with self.lock:
-            return urlsplit(url).path in self.accessed
+            self.shares = [other for other in self.shares if other is share or not other.held_by(player)]
 
     def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=1)
+        self.server.close()
 
 
 class LocalFiles:
@@ -203,26 +219,55 @@ class LocalFiles:
                 self.servers[address] = AudioServer(address)
             return self.servers[address]
 
-    def play(self, player, selection, canceled=lambda: False):
+    def entry(self, uri):
+        """The file or folder the track at ``uri`` was played from, or None."""
+        with self.lock:
+            servers = list(self.servers.values())
+        shares = (server.find(uri) for server in servers)
+        return next((share.entry for share in shares if share is not None), None)
+
+    def fills(self, player):
+        """Whether replacing the queue loses nothing: it is empty, or holds only files played from here."""
+        size = player.queue_size
+        if size == 0:
+            return True
+        try:
+            first = player.get_queue(0, 1)[0].resources[0].uri
+        except Exception:
+            return False
+        with self.lock:
+            servers = list(self.servers.values())
+        return any(share is not None and len(share.files) == size
+                   for share in (server.find(first) for server in servers))
+
+    def play(self, player, entry, canceled=lambda: False, replace=False):
+        """Replace the queue of ``player``'s group with a file or a folder and play it.
+
+        Raises :class:`QueueInUse` when there is a queue to lose and ``replace``
+        does not say that the user agreed.
+        """
         structures = vendors.soco().data_structures
         DidlMusicTrack = structures.DidlMusicTrack
         DidlResource = structures.DidlResource
-        paths = audio_files(selection["path"], selection.get("recursive", False))
+        paths = audio_files(entry["path"], entry.get("recursive", False))
         if canceled():
             return ""
         player = player.group.coordinator
+        if not replace and not self.fills(player):
+            raise QueueInUse(player, entry)
         server = self.server_for(player)
-        server.forget_all()
-        items = []
-        for path in paths:
-            url, mime = server.register(path)
-            items.append(DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
-                resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")]))
+        share, served = server.share(player, entry, paths)
+        items = [DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
+                                resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
+                 for path, (url, mime) in zip(paths, served)]
+        first = items[0].resources[0].uri
         added = 0
         try:
             if canceled():
+                server.forget(share)
                 return ""
             player.clear_queue()
+            server.replaced(player, share)
             # AddMultipleURIsToQueue takes sixteen tracks per request, so a
             # large folder costs a handful of requests instead of one each.
             for start in range(0, len(items), QUEUE_BATCH):
@@ -238,14 +283,16 @@ class LocalFiles:
                 if canceled():
                     return ""
                 state = player.get_current_transport_info()
-                if state.get("current_transport_state") == "PLAYING" and server.was_requested(items[0].resources[0].uri):
+                if state.get("current_transport_state") == "PLAYING" and share.was_requested(first):
                     if len(items) == 1:
                         return _("Playing {title}").format(title=items[0].title)
                     return _("Playing {count} files.").format(count=len(items))
                 time.sleep(0.5)
-            return _("Files added to the queue. Playback not confirmed. Check the firewall and audio format.")
         except Exception as error:
-            blocked = added and not server.was_requested(items[0].resources[0].uri)
+            blocked = added and not share.was_requested(first)
             failure = (_("Local playback failed. Check firewall access for NVDA. {count} files added to the queue.")
                        if blocked else _("Local playback failed. {count} files added to the queue."))
             raise RuntimeError(failure.format(count=added)) from error
+        # An error, so that what may never have played stays out of the history.
+        raise RuntimeError(_("Files added to the queue. Could not confirm playback. "
+                             "Check the audio format and firewall settings."))

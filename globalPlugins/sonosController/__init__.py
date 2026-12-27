@@ -19,15 +19,16 @@ from scriptHandler import script
 
 from .backend import Controller
 from .discovery import RoomDiscovery
-from .grouping import Grouping, break_up
+from .grouping import Grouping, break_up, member_ids, refresh
 from .i18n import _
 from .library import Library, files_entry, sonos_entry, url_entry
-from .localfiles import LocalFiles, served_here
+from .localfiles import LocalFiles, QueueInUse
 from .menus import (AlarmMenu, EntryList, Favorites, History, SleepTimer, enqueued, favorite_uri,
                     find_favorite, keep, play_favorite, title_of)
 from .modes import KEYS, MENU_MODES, MODE_ONLY, MODES, ROOM_MODES, TOGGLE
 from .playbacksettings import PlaybackSettings
 from .relayhooks import NeedsFFmpeg, Relay
+from .serving import served_here
 from .settings import Settings
 from .transfer import Transfer
 from .util import PAGE_STEP, transient, valid_url
@@ -38,7 +39,7 @@ CONFIG_SPEC = {
     "selectedRoom": "string(default='')",
     "knownAddresses": "string(default='')",
     # Only needed when FFmpeg is installed somewhere unusual; the add-on
-    # otherwise finds it on PATH or in the common install locations.
+    # otherwise finds the copy it downloaded or the one on PATH.
     "ffmpegPath": "string(default='')",
 }
 # Registered at import time, before any profile reads the section.
@@ -47,8 +48,8 @@ config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
 #: Seconds after one of the add-on's dialogs closes in which the focus going
 #: back to the window behind it counts as that return; it takes 35 to 100 ms.
 RETURN_WINDOW = 2.0
-#: What changes which rooms play together: once begun, its outcome is said even
-#: to a user who has pressed Escape, since some of it may already have happened.
+#: What changes which rooms play together: its outcome is said even to a user
+#: who has pressed Escape, since some of it may already have happened.
 ROOM_CHANGES = ("groupCommit", "breakUp", "transferCommit")
 #: Keys that leave a dialog for another window rather than close it.
 SWITCH_WINDOW = re.compile(r"(?:^|[:+])(?:windows\+|alt\+(?:shift\+)?(?:tab|escape)$|control\+escape$)")
@@ -98,7 +99,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.localFiles = LocalFiles()
         self.library = Library()
         self.transferCancel = threading.Event()
-        self.downloadCancel = threading.Event()
+        self.download = None
         self.worker = None
         self._inputHookRegistered = False
         settings = _saved()
@@ -129,8 +130,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             return True
         # An unrelated key leaves the layer; a main-layer command inside a mode
         # returns to the layer first and then runs as usual.
+        # Its own result says where the user is, so leaving the mode says nothing.
         if self.mode and self._mainGestures.intersection(identifiers):
-            self.script_back(None)
+            self._leaveMode()
         else:
             self.script_exit(None)
         return True
@@ -169,18 +171,20 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         else:
             self._expectReturn()
 
-    def _returning(self, obj):
+    def _returning(self, obj, front=False):
         """Whether ``obj`` is on the way back to the program the dialog opened over.
 
         Another program that takes the focus in the meantime, by the mouse or on
-        its own, is news to the user and is said as usual.
+        its own, is news to the user and is said as usual.  Once the program is
+        back in front, the focus inside it may belong to another process (a
+        browser's or a store app's), so only ``front`` asks for the same one.
         """
         if not self.active or self.closed or time.monotonic() >= self.returnUntil:
             return False
         process = getattr(obj, "processID", None)
         if process == os.getpid():
             return False
-        return self.hushed is not None or self.returnProcess in (None, process)
+        return self.returnProcess in (None, process) or (self.hushed is not None and not front)
 
     def _noteReturn(self):
         """Remember the program in front before a dialog opens over it."""
@@ -205,17 +209,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
     def event_foreground(self, obj, nextHandler):
         # NVDA's own handler is what stops the speech, so it runs hushed too.
-        if self._returning(obj):
+        if self._returning(obj, front=True):
             self._hush()
+        elif getattr(obj, "processID", None) == os.getpid():
+            self._unhush()
+        else:
+            self._noReturn()
         nextHandler()
 
     def event_focusEntered(self, obj, nextHandler):
         if self._returning(obj):
             self._hush()
+        else:
+            self._unhush()
         nextHandler()
 
     def event_gainFocus(self, obj, nextHandler):
         if not self._returning(obj):
+            self._unhush()
             nextHandler()
             return
         self._hush()
@@ -269,7 +280,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 continue
             canceled = self._canceled(generation)
             message = None
-            self.changingRooms = action in ROOM_CHANGES
             try:
                 if controller is None:
                     soco, _ifaddr = vendors.load()
@@ -322,7 +332,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                                         payload = (player, entry["url"], entry["title"])
                                     message = self._playEntry(controller, player, entry, canceled, generation)
                                 else:
-                                    self.relay.stop()
                                     message = play_favorite(player, entry, canceled)
                                     if message:
                                         self._record(player, sonos_entry(entry.title, favorite_uri(entry)))
@@ -377,15 +386,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     else:
                         continue
                 elif action == "localStart":
-                    player = controller.current().coordinator
-                    wx.CallAfter(self._showLocal, generation, player, player.player_name)
+                    group = controller.current()
+                    wx.CallAfter(self._showLocal, generation, group.coordinator,
+                                 group.coordinator.player_name, member_ids(group))
                     continue
                 elif action == "localPlay":
-                    player, selection = payload
-                    self.relay.stop()
-                    message = self.localFiles.play(player, selection, canceled)
-                    if message:
-                        self._record(player, files_entry(selection["path"], selection.get("recursive")))
+                    player, entry, members, replace = payload
+                    # Somebody may have grouped the rooms while the dialog was open.
+                    refresh(player)
+                    if member_ids(player.group) != members:
+                        raise RuntimeError(_("Room grouping has changed. Try again."))
+                    message = self._playEntry(controller, player, entry, canceled, generation, replace)
                 elif action == "urlStart":
                     urlPlayer = controller.current().coordinator
                     wx.CallAfter(self._showUrl, generation, urlPlayer.player_name, urlPlayer)
@@ -416,7 +427,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     else:
                         message = settings.adjust(1 if action == "settingsRight" else -1)
                 elif action == "groupStart":
-                    grouping = Grouping(controller, self._roomCancel(canceled))
+                    grouping = Grouping(controller, self._roomCancel(canceled), self._roomsChange)
                     message = _("Group. {rooms}. Press Space to select, Enter to apply.").format(
                         rooms=grouping.describe())
                 elif action.startswith("group"):
@@ -431,11 +442,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     else:
                         message = grouping.move(1 if action == "groupRight" else -1)
                 elif action == "breakUp":
-                    message = break_up(controller, canceled)
+                    message = break_up(controller, canceled, self._roomsChange)
                 elif action == "addFavorite":
                     message = self._addPlaying(controller.current().coordinator)
                 elif action == "transferStart":
-                    transfer = Transfer(controller, self._roomCancel(canceled))
+                    transfer = Transfer(controller, self._roomCancel(canceled), self._roomsChange)
                     message = transfer.describe()
                 elif action.startswith("transfer"):
                     if transfer is None or transfer.canceled():
@@ -453,6 +464,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 # and there is no FFmpeg yet.  Asking belongs on the main
                 # thread, and so does replaying the URL if the user agrees.
                 wx.CallAfter(self._offerFFmpeg, generation, refusal, payload)
+                continue
+            except QueueInUse as queued:
+                wx.CallAfter(self._confirmReplace, generation, queued)
                 continue
             except Exception as error:
                 # A RuntimeError or ValueError carrying a message is one the
@@ -491,12 +505,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     message = _("The speaker did not answer. Try again.") if silent else _("Command failed. Try again.")
             if isinstance(message, dict) and "copy" in message:
                 wx.CallAfter(self._copyTrack, generation, message["copy"])
-            elif message and self.changingRooms and canceled():
+            elif message and action in ROOM_CHANGES:
                 wx.CallAfter(self._sayOutcome, message)
             elif message:
                 wx.CallAfter(self._announce, generation, message)
 
-    def _playEntry(self, controller, player, entry, canceled, generation):
+    def _playEntry(self, controller, player, entry, canceled, generation, replace=False):
         """Play an address, file, folder or Sonos favorite the add-on keeps, then remember it."""
         kind = entry["kind"]
         if kind == "url":
@@ -507,12 +521,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             if message and entry["title"] == entry["url"]:
                 entry = dict(entry, title=getattr(message, "name", "") or entry["url"])
         elif kind == "files":
-            self.relay.stop()
-            message = self.localFiles.play(
-                player, {"path": entry["path"], "recursive": entry.get("recursive", False)}, canceled)
+            message = self.localFiles.play(player, entry, canceled, replace)
         else:
             favorite = find_favorite(player, entry["uri"])
-            self.relay.stop()
             message = play_favorite(player, favorite, canceled)
         if message:
             self._record(player, entry)
@@ -521,8 +532,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def _record(self, player, entry):
         """Put what started at the top of the history, with the URI the speaker now plays."""
         try:
-            media = player.group.coordinator.get_current_media_info().get("uri", "")
+            coordinator = player.group.coordinator
+            media = coordinator.get_current_media_info().get("uri", "")
+            if media:
+                self.relay.release(coordinator, media)
         except Exception:
+            log.debug("Sonos: could not read what is playing", exc_info=True)
             media = ""
         try:
             self.library.remember(entry, media)
@@ -538,9 +553,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         media = player.avTransport.GetMediaInfo([("InstanceID", 0)])
         uri, metadata = media.get("CurrentURI", ""), media.get("CurrentURIMetaData", "")
         queued = uri.startswith("x-rincon-queue:")
-        ours = served_here(player, player.get_current_track_info().get("uri", "") if queued else uri)
-        # Every queue has the same address, so the history knows it only while the add-on's files play.
-        entry = self.library.playing(uri) if ours or not queued else None
+        source = player.get_current_track_info().get("uri", "") if queued else uri
+        ours = served_here(source)
+        entry = self.localFiles.entry(source) if ours else None
+        if entry:
+            entry = self.library.recall(entry)
+        elif ours or not queued:
+            # Every queue has the same address, so the history knows it only while the add-on's files play.
+            entry = self.library.playing(uri)
         if entry and entry["kind"] != "sonos":
             return self._addFavorite(entry)
         if ours:
@@ -575,8 +595,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if message and not self.closed and self.active and generation == self.generation:
             self._say(message)
 
+    def _roomsChange(self):
+        """The worker is about to change which rooms play together."""
+        self.changingRooms = True
+
     def _sayOutcome(self, message):
-        """What became of a change to the rooms the user interrupted, wherever they are now."""
+        """What became of a change to the rooms, wherever the user is by now.
+
+        Not left to ``_announce``: Escape between the worker's last look and
+        this call would drop the message together with the old generation.
+        """
         if not self.closed:
             self._say(message)
 
@@ -638,11 +666,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if self.mode is None:
             self.script_exit(gesture)
             return
+        self._leaveMode()
+        self._say(_("Sonos"))
+
+    def _leaveMode(self):
         self.transferCancel.set()
         self.mode = None
         self.generation += 1
         self._drain()
-        self._say(_("Sonos"))
 
     def script_exit(self, gesture):
         changingRooms = self.changingRooms
@@ -786,7 +817,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 self.bindGestures(KEYS)
                 self._expectReturn()
 
-    def _showLocal(self, generation, player, room):
+    def _showLocal(self, generation, player, room, members):
         def show(parent):
             from .dialogs import LocalFilesDialog
             dialog = LocalFilesDialog(parent, room)
@@ -794,7 +825,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 if dialog.ShowModal() != wx.ID_OK:
                     self._stay(generation)
                 elif generation == self.generation:
-                    self._enqueue(("localPlay", (player, dialog.result)))
+                    entry = files_entry(dialog.result["path"], dialog.result["recursive"])
+                    self._enqueue(("localPlay", (player, entry, members, False)))
             finally:
                 dialog.Destroy()
         self._modal(generation, show)
@@ -880,87 +912,46 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 dialog.Destroy()
         self._modal(generation, show)
 
-    def _offerFFmpeg(self, generation, refusal, payload):
-        """Offer the download after a speaker refused a convertible stream."""
-        if self.closed or not self.active or generation != self.generation:
-            return
-        from . import ffmpeg
-        answer = []
-
-        def ask(parent):
-            answer.append(wx.MessageBox(
-                _("{problem}\n\nPlayback requires FFmpeg, a free program of about {size} MB. Download it now?").format(
-                      problem=refusal.problem, size=ffmpeg.size_mb()),
-                _("Sonos Controller"), wx.YES_NO | wx.ICON_QUESTION, parent))
-
-        # Asked and answered first: the download runs beside NVDA, not inside
-        # the modal block, so the layer is not held open for the whole of it.
-        self._modal(generation, ask)
-        if answer and answer[0] == wx.YES:
-            self._installFFmpeg(generation, payload)
-        else:
-            # Declining must not be silent: the user pressed play and is still
-            # waiting to hear what happened to the stream.
-            self._announce(generation, str(refusal.problem))
-
-    def _installFFmpeg(self, generation, payload):
-        """Download FFmpeg in a worker thread behind a progress dialog."""
-        from . import ffmpeg
-        import gui
-        total_mb = ffmpeg.size_mb()
-        canceled = self.downloadCancel = threading.Event()
-        gui.mainFrame.prePopup()
-        progress = wx.GenericProgressDialog(
-            _("Downloading FFmpeg"),
-            _("Downloaded {done} of {total} MB").format(done=0, total=total_mb),
-            maximum=100, parent=gui.mainFrame,
-            style=wx.PD_CAN_ABORT | wx.PD_AUTO_HIDE)
-        shown = [-1]
-
-        def update(percent, done_mb):
-            if canceled.is_set():
-                return
-            going, _skip = progress.Update(
-                min(percent, 99),
-                _("Downloaded {done} of {total} MB").format(done=done_mb, total=total_mb))
-            if not going:
-                canceled.set()
-
-        def onProgress(done, total):
-            percent = done * 100 // max(total, 1)
-            if percent != shown[0]:
-                shown[0] = percent
-                wx.CallAfter(update, percent, round(done / (1024 * 1024)))
-
-        def finished(error):
-            progress.Hide()
-            progress.Destroy()
-            gui.mainFrame.postPopup()
-            if self.active and not self.closed:
-                self._expectReturn()
-            if error is None:
-                self.relay.recheck()
-                self._announce(generation, _("FFmpeg installed."))
-                if payload is not None and generation == self.generation:
-                    self._enqueue(("urlPlay", payload))
-                return
-            if isinstance(error, ffmpeg.Canceled):
+    def _confirmReplace(self, generation, queued):
+        """Ask before local files take the place of what the room has in its queue."""
+        def show(parent):
+            answer = wx.MessageBox(
+                _("Replace the current queue in {room}?").format(room=queued.room), _("Local audio"),
+                wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, parent)
+            if answer != wx.YES:
                 self._stay(generation)
-            else:
-                self._announce(generation, _("Could not install FFmpeg: {error}")
-                               .format(error=error))
+            elif generation == self.generation:
+                self._enqueue(("localPlay", (queued.player, queued.entry, queued.members, True)))
+        self._modal(generation, show)
 
-        def work():
-            error = None
+    def _offerFFmpeg(self, generation, refusal, payload):
+        """Offer the download after a speaker refused a convertible stream, then play the address."""
+        def show(parent):
+            from . import ffmpeg
+            from .dialogs import DownloadDialog
+            if wx.MessageBox(
+                    _("{problem}\n\nFFmpeg may be able to play this stream. Download FFmpeg ({size} MB)?").format(
+                        problem=refusal, size=ffmpeg.size_mb()),
+                    _("Sonos Controller"), wx.YES_NO | wx.ICON_QUESTION, parent) != wx.YES:
+                # Declining must not be silent: the user pressed play and is
+                # still waiting to hear what happened to the stream.
+                self._announce(generation, str(refusal))
+                return
+            dialog = self.download = DownloadDialog(parent)
             try:
-                ffmpeg.install(onProgress, canceled.is_set)
-            except Exception as failure:
-                if not isinstance(failure, ffmpeg.Canceled):
-                    log.exception("Installing FFmpeg failed")
-                error = failure
-            wx.CallAfter(finished, error)
-
-        threading.Thread(target=work, daemon=True).start()
+                if not dialog.run():
+                    self._stay(generation)
+                elif dialog.error is None:
+                    if generation == self.generation:
+                        self._enqueue(("urlPlay", payload))
+                elif isinstance(dialog.error, RuntimeError):
+                    self._announce(generation, str(dialog.error))
+                else:
+                    self._announce(generation, _("Could not install FFmpeg. Try again later."))
+            finally:
+                self.download = None
+                dialog.Destroy()
+        self._modal(generation, show)
 
     # -- shutdown --------------------------------------------------------
 
@@ -973,8 +964,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self._noReturn()
         self.stop.set()
         self.transferCancel.set()
-        self.downloadCancel.set()
-        self.relay.stop()
+        if self.download is not None:
+            self.download.EndModal(wx.ID_CANCEL)
         if self._inputHookRegistered:
             try:
                 inputCore.decide_executeGesture.unregister(self._onGesture)
@@ -988,25 +979,19 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             self.tasks.put_nowait(None)
         except queue.Full:
             pass
+        ending = [threading.Thread(target=self.localFiles.close, name="SonosAudioShutdown", daemon=True),
+                  threading.Thread(target=self.relay.close, name="SonosRelayShutdown", daemon=True)]
+        for thread in ending:
+            thread.start()
         if self.worker is not None and self.worker.is_alive():
-            # A request already in flight cannot be interrupted, but the worker
-            # is a daemon that stops at its next loop, and nothing it still
-            # holds has to be released here.  Waiting longer would only freeze
-            # NVDA, so note it and move on.
-            self.worker.join(timeout=1.0)
-            if self.worker.is_alive():
-                log.debug("Sonos worker is finishing a request in the background")
-        self._closeInBackground(self.localFiles.close, "SonosAudioShutdown",
-                                "Sonos local audio server")
-        self._closeInBackground(self.relay.close, "SonosRelayShutdown", "Sonos relay")
+            ending.append(self.worker)
+        # A request already in flight cannot be interrupted, but every one of
+        # these ends on its own thread and nothing it still holds has to be
+        # released here.  Together they get one second; waiting longer would
+        # only freeze NVDA.
+        deadline = time.monotonic() + 1.0
+        for thread in ending:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            if thread.is_alive():
+                log.debug("%s is finishing in the background", thread.name)
         super().terminate()
-
-    @staticmethod
-    def _closeInBackground(close, name, label):
-        """Give a shutdown a moment, then let it finish on its own thread."""
-        thread = threading.Thread(target=close, name=name, daemon=True)
-        thread.start()
-        thread.join(timeout=1.0)
-        if thread.is_alive():
-            log.debug("%s is closing in the background", label)
-        return thread

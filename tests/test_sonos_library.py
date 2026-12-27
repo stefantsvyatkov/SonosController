@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -39,13 +39,10 @@ class Relay:
         name = self.names.get(url, url)
         return self.played(f"Playing {name}", name)
 
-    def stop(self):
+    def release(self, player, media):
         pass
 
     def close(self):
-        pass
-
-    def recheck(self):
         pass
 
 
@@ -65,6 +62,37 @@ class LibraryTest(unittest.TestCase):
 
     def press(self, *keys):
         return self.session.press(*keys)[-1]
+
+    def localfiles(self):
+        return sys.modules[self.session.package.__name__ + ".localfiles"]
+
+    def folder(self, track="one"):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / (track + ".mp3")).write_bytes(b"audio")
+        return folder
+
+    def play_folder(self, folder, meanwhile=lambda: None):
+        """Control+F with the real server on this computer; the simulated speaker never fetches."""
+        def choose(dialog):
+            dialog.kind.SetSelection(1)
+            dialog.onKind(None)
+            dialog.recursive.SetValue(True)
+            dialog.path.SetValue(str(folder))
+            meanwhile()
+            return True
+
+        requested = patch.object(self.localfiles().Share, "was_requested", return_value=True)
+        if not isinstance(self.localfiles().Share.was_requested, Mock):
+            requested.start()
+            self.addCleanup(requested.stop)
+        for module in ("localfiles", "relay"):
+            name = f"{self.session.package.__name__}.{module}"
+            server = patch.object(sys.modules[name], "local_address", return_value="127.0.0.1")
+            server.start()
+            self.addCleanup(server.stop)
+        self.session.on_dialog(choose)
+        return self.press("kb:control+f")
 
     def play_station(self):
         self.session.responder.text_answer = STATION
@@ -87,28 +115,52 @@ class Adding(LibraryTest):
         self.assertEqual(self.press("kb:shift+f"), "Test Radio is already a Sonos favorite.")
 
     def test_a_folder_played_with_control_f_can_be_added(self):
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, True)
-        localfiles = sys.modules[self.session.package.__name__ + ".localfiles"]
-
-        def play(player, selection, canceled=lambda: False):
-            # The speaker plays the add-on's files from this computer, through its queue.
-            player = player.group.coordinator
-            address = localfiles.local_address(player)
-            track = DidlMusicTrack("one", resources=[DidlResource(f"http://{address}:8000/a/one.mp3")])
-            player.clear_queue()
-            player.add_multiple_to_queue([track])
-            player.play_from_queue(0)
-            return "Playing one"
-
-        self.session.plugin.localFiles.play = play
-        self.session.plugin._enqueue(("localPlay", (self.session.household.players[0],
-                                                    {"path": folder, "recursive": True})))
-        self.session.settle()
-        self.session.select_room("Living Room")
+        folder = self.folder()
+        self.assertEqual(self.play_folder(folder), "Playing one")
         heard = self.press("kb:shift+f")
-        self.assertEqual(heard, f"Added {Path(folder).name} to Local favorites.")
+        self.assertEqual(heard, f"Added {folder.name} to Local favorites.")
         self.assertEqual(self.stored()["favorites"][0]["recursive"], True)
+
+    def test_a_folder_replaced_by_the_sonos_app_is_not_what_shift_f_adds(self):
+        """Another program on this computer may serve music as well: only the add-on's own address counts."""
+        self.play_folder(self.folder())
+        living = self.session.household.find("Living Room")
+        localhost = "http://127.0.0.1:32400/library/two.mp3"
+        living.playback.queue = [DidlMusicTrack("two", resources=[DidlResource(localhost)])]
+        self.assertEqual(self.press("kb:shift+f"), "Could not find out which album or playlist is playing.")
+
+    def test_a_queue_is_replaced_only_after_a_question(self):
+        living = self.session.household.find("Living Room")
+        living.playback.queue = [DidlMusicTrack("song", resources=[DidlResource("x-file-cifs://nas/song.mp3")])]
+        folder = self.folder()
+        boxes = self.session.responder.message_boxes
+        self.assertEqual(self.play_folder(folder), "Sonos", "No is the default and keeps everything")
+        caption, question, style = boxes[-1]
+        self.assertEqual((caption, question), ("Local audio", "Replace the current queue in Living Room?"))
+        self.assertTrue(style & self.session.wx.NO_DEFAULT)
+        self.assertEqual([item.title for item in living.playback.queue], ["song"])
+        self.session.responder.message_answer = self.session.wx.YES
+        self.assertEqual(self.play_folder(folder), "Playing one")
+        self.assertEqual([item.title for item in living.playback.queue], ["one"])
+        # What the add-on put there itself is replaced without asking.
+        asked = len(boxes)
+        self.assertEqual(self.play_folder(self.folder("two")), "Playing two")
+        self.assertEqual(len(boxes), asked)
+
+    def test_rooms_grouped_while_the_dialog_was_open_change_nothing(self):
+        kitchen = self.session.household.find("Kitchen")
+        kitchen.playback.queue = [DidlMusicTrack("song", resources=[DidlResource("x-file-cifs://nas/song.mp3")])]
+        joined = lambda: self.session.household.find("Living Room").join(kitchen)
+        self.assertEqual(self.play_folder(self.folder(), meanwhile=joined),
+                         "Room grouping has changed. Try again.")
+        self.assertEqual([item.title for item in kitchen.playback.queue], ["song"])
+
+    def test_playback_nobody_confirmed_stays_out_of_the_history(self):
+        with patch.object(self.localfiles().Share, "was_requested", return_value=False), \
+                patch.object(self.localfiles().time, "sleep"):
+            self.assertEqual(self.play_folder(self.folder()), "Files added to the queue. Could not confirm playback. "
+                             "Check the audio format and firewall settings.")
+        self.assertEqual(self.press("kb:h"), "History is empty.")
 
 
 class AddingFromSonos(LibraryTest):
@@ -164,7 +216,7 @@ class AddingFromSonos(LibraryTest):
                                           [DidlResource("x-rincon-cpcontainer:album1?sid=12")]))
         self.living.play_from_queue(0)
         self.assertEqual(self.press("kb:shift+f"),
-                         "The speaker did not say what is playing. Check firewall access for NVDA.")
+                         "Could not identify the audio in the queue. Check firewall access for NVDA.")
         self.assertTrue(all(s.unsubscribed for s in self.session.household.subscriptions))
 
     def test_tv_and_an_empty_room_cannot_be_added(self):
@@ -175,9 +227,8 @@ class AddingFromSonos(LibraryTest):
         self.assertEqual(len(self.session.household.favorites), 2)
 
     def test_a_stream_this_computer_serves_never_becomes_a_sonos_favorite(self):
-        localfiles = sys.modules[self.session.package.__name__ + ".localfiles"]
-        address = localfiles.local_address(self.living)
-        self.living.play_uri(f"x-rincon-mp3radio://{address}:9000/relay", meta=didl("Relayed"))
+        # Also one from before NVDA restarted, whose address nobody knows any more.
+        self.living.play_uri("x-rincon-mp3radio://192.0.2.9:9000/sonosController/token/radio.mp3", meta=didl("Relayed"))
         self.assertEqual(self.press("kb:shift+f"), "This source cannot be added to favorites.")
         self.assertEqual(len(self.session.household.favorites), 2)
 

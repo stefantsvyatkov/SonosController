@@ -10,6 +10,7 @@ requests a key press may make.
 """
 
 import sys
+import threading
 import time
 import types
 import unittest
@@ -509,6 +510,8 @@ class SpeakerNaming(EmulatorTest):
 class OptionalFFmpeg(EmulatorTest):
     """A speaker refusing a convertible stream offers the download."""
 
+    PROBLEM = "The speaker rejected the audio format."
+
     class Relay:
         """Stands in for the real relay: refuses until FFmpeg arrives."""
 
@@ -521,87 +524,111 @@ class OptionalFFmpeg(EmulatorTest):
                 return "Playing Radio"
             raise self.error
 
-        def recheck(self):
-            self.installed = True
-
-        def stop(self):
+        def release(self, player, media):
             pass
 
         def close(self):
             pass
 
-    def refused(self, session):
-        relayhooks = sys.modules[session.package.__name__ + ".relayhooks"]
-        problem = RuntimeError("The speaker rejected the audio format.")
-        relay = self.Relay(relayhooks.NeedsFFmpeg(problem))
-        session.plugin.relay = relay
-        return relay
+    def setUp(self):
+        super().setUp()
+        self.running = self.layer()
+        self.running.select_room("Living Room")
+        relayhooks = self.module("relayhooks")
+        self.relay = self.running.plugin.relay = self.Relay(relayhooks.NeedsFFmpeg(self.PROBLEM))
+        self.running.responder.message_answer = self.running.wx.YES
 
-    def play(self, session):
-        """Hand the worker a URL, as the address dialog does when accepted."""
+    def module(self, name):
+        return sys.modules[f"{self.running.package.__name__}.{name}"]
+
+    def play(self, install, dialog=None):
+        """Hand the worker a URL, as the address dialog does; ``install`` stands in for the download."""
+        ffmpeg = self.module("ffmpeg")
+        plugin = self.running.plugin
+
+        def finish(shown):
+            """Wait as the real dialog does, handling what the thread reports."""
+            deadline = time.monotonic() + 5
+            while shown.returncode != self.running.wx.ID_OK and time.monotonic() < deadline:
+                self.running.pump()
+                time.sleep(0.005)
+            return True
+
+        self.running.on_dialog(dialog or finish)
         player = types.SimpleNamespace()
         player.group = types.SimpleNamespace(coordinator=player)
-        session.plugin._enqueue(("urlPlay", (player, "http://example.com/a.ogg")))
-        session.settle()
-        return session.speech.drain()
+        self.running.speech.drain()
+        with patch.object(ffmpeg, "install", install):
+            plugin._enqueue(("urlPlay", (player, "http://example.com/a.ogg")))
+            self.running.settle()
+        return self.running.speech.drain()
 
-    def test_saying_yes_downloads_and_replays_the_url(self):
-        session = self.layer()
-        session.select_room("Living Room")
-        relay = self.refused(session)
-        ffmpeg = sys.modules[session.package.__name__ + ".ffmpeg"]
-        session.responder.message_answer = session.wx.YES
-        session.speech.drain()
-        with patch.object(ffmpeg, "install", lambda *a, **k: "C:/ffmpeg.exe"):
-            heard = self.play(session)
-        self.assertTrue(session.responder.message_boxes, "nothing was offered")
-        offered = session.responder.message_boxes[-1][1]
-        self.assertIn("rejected the audio format", offered)
-        self.assertIn(str(ffmpeg.size_mb()), offered, "the size belongs in the question")
-        self.assertIn("FFmpeg installed.", heard)
-        self.assertTrue(relay.installed, "the relay was not told to look again")
-        self.assertEqual(heard[-1], "Playing Radio", "the URL was not replayed")
+    def test_saying_yes_downloads_and_plays_the_address(self):
+        size = self.module("ffmpeg").SIZE
+        shown = []
+
+        def install(progress, canceled):
+            progress(size // 2, size)
+            self.running.callafter.put((lambda: shown.append(self.running.dialogs[-1].status.GetLabel()), (), {}))
+            self.relay.installed = True
+
+        heard = self.play(install)
+        caption, offered, _style = self.running.responder.message_boxes[-1]
+        self.assertEqual(offered, f"{self.PROBLEM}\n\nFFmpeg may be able to play this stream. Download FFmpeg (109 MB)?")
+        self.assertEqual(shown, ["Downloaded 55 of 109 MB"])
+        self.assertEqual(self.running.dialogs[-1].gauge.value, 50)
+        self.assertEqual(heard, ["Playing Radio"], "what the user asked for is the whole answer")
+
+    def test_the_layer_leaves_the_keys_to_the_download(self):
+        """Escape turned the layer off and left the download running."""
+        ended = threading.Event()
+
+        def install(progress, canceled):
+            while not canceled():
+                time.sleep(0.005)
+            ended.set()
+            raise self.module("ffmpeg").Canceled()
+
+        def press_escape(dialog):
+            self.assertEqual(dialog.read().splitlines()[1:], ["  Cancel  button"])
+            for key in ("kb:tab", "kb:downArrow", "kb:escape"):
+                self.assertIn(f"<passed to Windows: {key}>", self.running.press(key, settle=False))
+            self.assertTrue(self.running.plugin.active)
+            return False
+
+        self.assertEqual(self.play(install, press_escape), ["Sonos"])
+        self.assertTrue(ended.wait(5), "the download goes on after Cancel")
+        self.running.settle()
+        self.assertEqual(self.running.speech.drain(), [])
+        self.assertEqual(self.running.mode, "layer")
+        self.assertEqual(self.running.wx.Dialog.modal_hook, self.running._on_modal)
 
     def test_saying_no_reports_the_refusal_instead(self):
-        session = self.layer()
-        session.select_room("Living Room")
-        self.refused(session)
-        session.responder.message_answer = session.wx.NO
-        session.speech.drain()
-        heard = self.play(session)
-        self.assertEqual(heard[-1], "The speaker rejected the audio format.")
+        self.running.responder.message_answer = self.running.wx.NO
+        self.assertEqual(self.play(None), [self.PROBLEM])
 
-    def test_a_failed_download_is_reported_and_nothing_is_replayed(self):
-        session = self.layer()
-        session.select_room("Living Room")
-        self.refused(session)
-        ffmpeg = sys.modules[session.package.__name__ + ".ffmpeg"]
-        session.responder.message_answer = session.wx.YES
-        session.speech.drain()
+    def test_a_failed_download_is_said_once_and_nothing_plays(self):
+        unverified = "The FFmpeg download could not be verified."
+        for error, said in ((OSError("[WinError 32] the network went away"), "Could not install FFmpeg. Try again later."),
+                            (RuntimeError(unverified), unverified)):
+            def explode(progress, canceled):
+                raise error
 
-        def explode(*args, **kwargs):
-            raise OSError("the network went away")
+            self.assertEqual(self.play(explode), [said])
 
-        with patch.object(ffmpeg, "install", explode):
-            heard = self.play(session)
-        self.assertIn("Could not install FFmpeg: the network went away", heard)
-        self.assertNotIn("Playing Radio", heard)
+    def test_unloading_the_add_on_closes_the_download(self):
+        def install(progress, canceled):
+            while not canceled():
+                time.sleep(0.005)
+            raise self.module("ffmpeg").Canceled()
 
-    def test_canceling_the_download_says_nothing_further(self):
-        session = self.layer()
-        session.select_room("Living Room")
-        self.refused(session)
-        ffmpeg = sys.modules[session.package.__name__ + ".ffmpeg"]
-        session.responder.message_answer = session.wx.YES
-        session.speech.drain()
+        def unload(dialog):
+            dialog.returncode = None
+            self.running.plugin.terminate()
+            self.assertEqual(dialog.returncode, self.running.wx.ID_CANCEL)
+            return False
 
-        def abandon(progress=None, canceled=None):
-            raise ffmpeg.Canceled()
-
-        with patch.object(ffmpeg, "install", abandon):
-            heard = self.play(session)
-        # The user canceled; they know. Nothing is announced after that.
-        self.assertEqual([line for line in heard if "FFmpeg" in line], [])
+        self.assertEqual(self.play(install, unload), [])
 
 
 class Cost(EmulatorTest):

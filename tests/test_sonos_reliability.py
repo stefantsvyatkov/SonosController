@@ -7,8 +7,10 @@ is heard, and what an alarm keeps when only its time is edited.
 
 import datetime
 import sys
+import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
@@ -77,6 +79,23 @@ class TwoHomes(ReliabilityTest):
         self.assertIn("Kitchen", rooms)
         self.assertNotIn("Cabin", rooms)
 
+    def test_an_open_alarm_list_stays_with_its_home(self):
+        """Its home drops off the network, so the selected room becomes one of the other home."""
+        self.press("kb:a")
+        rooms = []
+
+        def read(dialog):
+            rooms.extend(dialog.focus_on("Room").choices)
+            return False
+
+        self.session.on_dialog(read)
+        controller = sys.modules[self.session.package.__name__ + ".backend"].Controller
+        cabin = self.house.find("Cabin").group
+        with patch.object(controller, "current", lambda _self: cabin):
+            self.press("kb:n")
+        self.assertIn("Kitchen", rooms)
+        self.assertNotIn("Cabin", rooms)
+
 
 class InterruptedRooms(ReliabilityTest):
     def interrupt(self, call, script):
@@ -91,7 +110,7 @@ class InterruptedRooms(ReliabilityTest):
         self.press("kb:g", "kb:rightArrow", "kb:space")
         self.interrupt("join", lambda plugin: plugin.script_back(None))
         self.assertEqual(self.press("kb:enter"),
-                         ["Sonos", "Grouping canceled. Some rooms may still be grouped."])
+                         ["Sonos", "Grouping canceled. Some changes may remain."])
 
     def test_and_after_leaving_the_layer(self):
         self.layer()
@@ -99,7 +118,27 @@ class InterruptedRooms(ReliabilityTest):
         self.interrupt("join", lambda plugin: plugin.script_exit(None))
         heard = self.press("kb:enter")
         self.assertCountEqual(heard, ["Canceling... Sonos off.",
-                                      "Grouping canceled. Some rooms may still be grouped."])
+                                      "Grouping canceled. Some changes may remain."])
+
+    def test_escape_between_the_result_and_its_announcement_loses_nothing(self):
+        """The worker had finished and queued the message; Escape then came first."""
+        self.layer()
+        self.press("kb:g", "kb:rightArrow", "kb:space")
+        self.session.press("kb:enter", settle=False)
+        deadline = time.monotonic() + 5
+        while self.session.callafter.empty() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.session.plugin.script_back(None)
+        self.session.settle()
+        self.assertEqual(self.session.speech.drain(), ["Sonos", "Playing rooms: Living Room, Office"])
+
+    def test_an_interrupted_ungrouping_is_said_as_one(self):
+        self.layer()
+        for name in ("Kitchen", "Office"):
+            self.house.find(name).join(self.house.find("Living Room"))
+        self.interrupt("unjoin", lambda plugin: plugin.script_exit(None))
+        self.assertCountEqual(self.press("kb:shift+g"), [
+            "Canceling... Sonos off.", "Ungrouping canceled. Some rooms may still be grouped."])
 
     def test_a_canceled_transfer_is_undone_and_said(self):
         self.layer()
@@ -132,6 +171,30 @@ class SpeakerSettings(ReliabilityTest):
         self.press("kb:rightArrow")
         self.assertEqual(self.house.find("Living Room").bass, before + 2)
 
+    def test_a_change_that_timed_out_is_read_again(self):
+        """The speaker may have applied it: the old value would make the next step wrong."""
+        self.layer()
+        self.press("kb:control+s")
+        room = self.house.find("Living Room")
+        before = room.bass
+
+        def applied_but_silent():
+            room._values["bass"] = before + 1
+            raise TimeoutError("no answer")
+
+        self.house.fail("set bass", applied_but_silent)
+        self.press("kb:rightArrow")
+        self.house.faults.clear()
+        self.press("kb:rightArrow")
+        self.assertEqual(room.bass, before + 2)
+
+    def test_a_command_in_a_menu_says_only_its_result(self):
+        self.layer()
+        self.press("kb:f")
+        self.assertEqual(self.press("kb:b"), self.press("kb:b"))
+        self.press("kb:f")
+        self.assertEqual(self.press("kb:escape"), ["Sonos"])
+
     def test_a_key_pressed_before_the_refusal_changes_nothing(self):
         """The settings of the last room stayed in place when another room's would not open."""
         self.layer()
@@ -163,7 +226,10 @@ class AlarmKeeps(ReliabilityTest):
             return True
 
         self.session.on_dialog(answer)
-        self.press("kb:a", "kb:enter")
+        self.press("kb:a")
+        self.session.count_calls()
+        self.press("kb:enter")
+        self.assertIn("SaveAlarm", self.house.calls)
         return self.house.alarms[alarm_id]
 
     @staticmethod

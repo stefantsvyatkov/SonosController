@@ -1,19 +1,17 @@
 """Bounded local relay used only when Sonos cannot play a URL directly."""
 
-from collections import deque
 import ctypes
 from dataclasses import dataclass
 import ipaddress
 import logging
 import os
-import secrets
-import socket
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .serving import Holder, Server, local_address, new_route
 
 try:
     from ctypes import wintypes
@@ -29,7 +27,7 @@ else:
     log = _nvdaLog
 
 
-MAX_CONNECTIONS = 2
+MAX_PROCESSES = 2
 PREBUFFER_BYTES = 8192
 PROCESS_STOP_SECONDS = 2.0
 USER_AGENT = "SonosController/0.1"
@@ -183,34 +181,29 @@ class _WindowsJob:
             self._kernel32.CloseHandle(handle)
 
 
-class RelaySession:
-    def __init__(self, manager, server, source, mode, clients):
+class RelaySession(Holder):
+    def __init__(self, manager, server, player, source, mode, clients):
+        super().__init__(player)
         self.manager = manager
         self.server = server
         self.source = source
         self.mode = MODES[mode]
         self.clients = frozenset(filter(None, (_valid_ipv4(value) for value in clients)))
-        self.path = "/" + secrets.token_urlsafe(24) + "/" + self.mode.extension
+        self.path = new_route(self.mode.extension)
         self.lock = threading.RLock()
         self.processes = set()
         self.active = True
         self.requested = threading.Event()
         self.failed = threading.Event()
-        self.logs = deque(maxlen=30)
         server.register(self)
 
     @property
     def url(self):
-        return f"http://{self.server.address}:{self.server.port}{self.path}"
+        return f"http://{self.server.location}{self.path}"
 
     @property
     def content_type(self):
         return self.mode.content_type
-
-    def add_log(self, line):
-        text = line.decode("utf-8", errors="replace").strip()
-        if text:
-            self.logs.append(text[:2048])
 
     def add_process(self, process):
         with self.lock:
@@ -236,7 +229,6 @@ class RelaySession:
 class RelayServer:
     def __init__(self, manager, address):
         self.manager = manager
-        self.address = address
         self.routes = {}
         self.lock = threading.RLock()
         owner = self
@@ -264,11 +256,10 @@ class RelayServer:
                 with owner.lock:
                     session = owner.routes.get(self.path)
                 client = _valid_ipv4(self.client_address[0])
-                expected_host = f"{owner.address}:{owner.port}"
                 if session is None or not session.active or client not in session.clients:
                     self.send_error(404)
                     return
-                if self.headers.get("Host", "") != expected_host:
+                if self.headers.get("Host", "") != owner.location:
                     self.send_error(400)
                     return
                 if not body:
@@ -278,9 +269,10 @@ class RelayServer:
                     self.send_header("Connection", "close")
                     self.end_headers()
                     return
-                if not owner.manager.connection_gate.acquire(blocking=False):
+                if not owner.manager.process_gate.acquire(blocking=False):
                     self.send_error(503)
                     return
+                session.client = client
                 process = None
                 try:
                     process = owner.manager.start_process(session)
@@ -311,14 +303,10 @@ class RelayServer:
                     if process is not None:
                         owner.manager.terminate_process(process)
                         session.discard_process(process)
-                    owner.manager.connection_gate.release()
+                    owner.manager.process_gate.release()
 
-        self.httpd = ThreadingHTTPServer((address, 0), Handler)
-        self.httpd.daemon_threads = True
-        self.httpd.block_on_close = False
-        self.port = self.httpd.server_port
-        self.thread = threading.Thread(target=self.httpd.serve_forever, name="SonosRelayHTTP", daemon=True)
-        self.thread.start()
+        self.httpd = Server(address, Handler, "SonosRelayHTTP")
+        self.location = f"{address}:{self.httpd.server_port}"
 
     def register(self, session):
         with self.lock:
@@ -335,9 +323,7 @@ class RelayServer:
             self.routes.clear()
         for session in sessions:
             session.close()
-        self.httpd.shutdown()
-        self.httpd.server_close()
-        self.thread.join(timeout=1.5)
+        self.httpd.close()
 
 
 class RelayManager:
@@ -349,18 +335,12 @@ class RelayManager:
         self.servers = {}
         self.current = None
         self.lock = threading.RLock()
-        self.connection_gate = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        self.process_gate = threading.BoundedSemaphore(MAX_PROCESSES)
         self.closed = False
 
     @property
     def available(self):
         return self.executable.is_file()
-
-    @staticmethod
-    def bind_address(player):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route:
-            route.connect((player.ip_address, 1400))
-            return route.getsockname()[0]
 
     @staticmethod
     def clients(player, extra=()):
@@ -388,7 +368,7 @@ class RelayManager:
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             bufsize=0,
             close_fds=True,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -399,15 +379,6 @@ class RelayManager:
         except Exception:
             self.terminate_process(process)
             raise
-
-        def drain():
-            try:
-                for block in iter(lambda: process.stderr.read(4096), b""):
-                    session.add_log(block)
-            except (OSError, ValueError):
-                pass
-
-        threading.Thread(target=drain, name="SonosRelayLog", daemon=True).start()
         return process
 
     @staticmethod
@@ -422,20 +393,18 @@ class RelayManager:
                     process.wait(timeout=1)
         except (OSError, subprocess.SubprocessError):
             pass
-        for stream_name in ("stdout", "stderr"):
-            stream = getattr(process, stream_name, None)
-            if stream is not None:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+        try:
+            process.stdout.close()
+        except OSError:
+            pass
 
     def start(self, player, source, mode, clients=()):
+        """Convert ``source`` for ``player``; one stream at a time, so an earlier one ends."""
         if mode not in MODES:
             raise ValueError("Unknown relay mode.")
         if not self.available:
             raise RuntimeError("Local audio fallback is unavailable.")
-        address = self.bind_address(player)
+        address = local_address(player)
         allowed = self.clients(player, clients)
         with self.lock:
             if self.closed:
@@ -443,23 +412,27 @@ class RelayManager:
             previous = self.current
             if address not in self.servers:
                 self.servers[address] = RelayServer(self, address)
-            session = RelaySession(self, self.servers[address], source, mode, allowed)
+            session = RelaySession(self, self.servers[address], player, source, mode, allowed)
             self.current = session
         if previous is not None:
             previous.close()
         return session
 
-    def stop(self, session=None):
+    def stop(self, session):
         with self.lock:
-            current = self.current
-            if session is not None and current is not session:
-                target = session
-            else:
-                target = current
-                if target is not None:
-                    self.current = None
-        if target is not None:
-            target.close()
+            if self.current is session:
+                self.current = None
+        session.close()
+
+    def release(self, player, media):
+        """``player`` now plays ``media``: end what was converted for it before.
+
+        A conversion another room plays goes on.
+        """
+        with self.lock:
+            session = self.current
+        if session is not None and session.path not in media and session.held_by(player):
+            self.stop(session)
 
     def close(self):
         with self.lock:
@@ -470,9 +443,10 @@ class RelayManager:
             servers = list(self.servers.values())
             self.servers.clear()
             job, self.job = self.job, None
+        # Closing the job ends every process at once, so nothing below waits for one.
+        if job is not None:
+            job.close()
         if current is not None:
             current.close()
         for server in servers:
             server.close()
-        if job is not None:
-            job.close()

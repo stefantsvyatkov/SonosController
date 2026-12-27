@@ -163,9 +163,10 @@ class SettingsTests(unittest.TestCase):
         self.assertIn("sub_crossover", keys)
         self.assertNotIn("trueplay", keys)
 
-    def test_fixed_output_only_supported_devices(self):
+    def test_fixed_output_is_left_to_the_sonos_app(self):
+        # Switched on by accident, it can send an amplifier to full volume.
         p = self.model("Sonos Port", supports_fixed_volume=True, fixed_volume=False)
-        self.assertIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items})
+        self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items})
         p.get_speaker_info = lambda: {"model_name": "Sonos Era 100"}
         self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items})
 

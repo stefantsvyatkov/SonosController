@@ -6,7 +6,8 @@ from .i18n import _
 from .util import PLAYING
 
 # Spoken whenever a cancellation lands between two speaker requests.
-PARTIAL = _("Grouping canceled. Some rooms may still be grouped.")
+PARTIAL = _("Grouping canceled. Some changes may remain.")
+UNGROUPING_PARTIAL = _("Ungrouping canceled. Some rooms may still be grouped.")
 
 
 def member_ids(group):
@@ -55,8 +56,13 @@ def never():
     return False
 
 
-def break_up(controller, canceled):
-    """Leave the playing room of the selected group on its own; the others stop."""
+def break_up(controller, canceled, began=lambda: None):
+    """Leave the playing room of the selected group on its own; the others stop.
+
+    ``began`` is called right before the first change to the rooms, here and in
+    the grouping and transfer below: from then on the outcome matters even to a
+    user who presses Escape.
+    """
     source = controller.current().coordinator
     refresh(source)
     others = [p for p in controller.members(source.group) if p.uid != source.uid]
@@ -67,11 +73,12 @@ def break_up(controller, canceled):
     try:
         for room in others:
             if canceled():
-                return PARTIAL if changed else ""
+                return UNGROUPING_PARTIAL if changed else ""
             changed = True
+            began()
             if not change(canceled, room.unjoin, source,
                           lambda: room.uid not in member_ids(source.group)):
-                return PARTIAL
+                return UNGROUPING_PARTIAL
     except Exception as error:
         if changed:
             raise RuntimeError(_("Could not ungroup the rooms. Some may still be grouped.")) from error
@@ -83,13 +90,14 @@ def break_up(controller, canceled):
 
 
 class Grouping:
-    def __init__(self, controller, canceled):
+    def __init__(self, controller, canceled, began=lambda: None):
         self.controller = controller
         self.canceled = canceled
+        self.began = began
         self.source = controller.current().coordinator
         if self.source.get_current_transport_info()["current_transport_state"] not in PLAYING:
             raise RuntimeError(_("Select a room that is playing."))
-        self.rooms = controller.household()
+        self.rooms = controller.household(self.source)
         self.refresh(self.source)
         self.original = self.member_ids(self.source.group)
         if not self.original.issubset({p.uid for p in self.rooms}):
@@ -139,6 +147,7 @@ class Grouping:
                     if self.canceled():
                         return PARTIAL if changed else _("Grouping canceled.")
                     changed = True
+                    self.began()
                     if not self.change(lambda: room.join(self.source), self.source,
                                        lambda: room.uid in self.member_ids(self.source.group)):
                         return PARTIAL
@@ -149,6 +158,7 @@ class Grouping:
                 if self.canceled():
                     return PARTIAL if changed else _("Grouping canceled.")
                 changed = True
+                self.began()
                 retained = next(p for p in self.rooms if p.uid in self.selected)
                 if not self.change(room.unjoin, retained,
                                    lambda: room.uid not in self.member_ids(retained.group)):

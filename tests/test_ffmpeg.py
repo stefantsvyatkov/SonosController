@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 import zipfile
@@ -26,36 +27,31 @@ def result(returncode=0, stdout="", stderr=""):
 VERSION = "ffmpeg version 7.1 Copyright (c) 2000-2024\nconfiguration: --enable-libmp3lame\n"
 
 
-class Describe(unittest.TestCase):
+class Usable(unittest.TestCase):
+    def usable(self, run, path="anything"):
+        return ffmpeg.usable(path, run=run)
+
     def test_a_real_ffmpeg_identifies_itself(self):
-        found = ffmpeg.describe("anything", run=lambda *a, **k: result(stdout=VERSION))
-        version, encoders = found
-        self.assertTrue(version.startswith("ffmpeg version 7.1"))
-        self.assertIn("libmp3lame", encoders)
+        self.assertTrue(self.usable(lambda *a, **k: result(stdout=VERSION)))
+        self.assertTrue(self.usable(lambda *a, **k: result(stdout=VERSION), "C:/x/ffmpeg.exe"))
+
+    def test_an_ffmpeg_that_cannot_make_mp3_is_no_use(self):
+        without = VERSION.replace(" --enable-libmp3lame", "")
+        self.assertFalse(self.usable(lambda *a, **k: result(stdout=without)))
 
     def test_something_that_is_not_ffmpeg_is_rejected(self):
         other = "Microsoft Windows [Version 10]"
-        self.assertIsNone(ffmpeg.describe("x", run=lambda *a, **k: result(stdout=other)))
+        self.assertFalse(self.usable(lambda *a, **k: result(stdout=other)))
 
     def test_a_failing_executable_is_rejected(self):
-        self.assertIsNone(
-            ffmpeg.describe("x", run=lambda *a, **k: result(returncode=1, stdout=VERSION)))
+        self.assertFalse(self.usable(lambda *a, **k: result(returncode=1, stdout=VERSION)))
 
-    def test_a_missing_executable_is_rejected(self):
-        def explode(*a, **k):
-            raise OSError("not found")
+    def test_a_missing_or_hanging_executable_is_rejected(self):
+        for error in (OSError("not found"), subprocess.TimeoutExpired("ffmpeg", ffmpeg.PROBE_TIMEOUT)):
+            def explode(*a, **k):
+                raise error
 
-        self.assertIsNone(ffmpeg.describe("x", run=explode))
-
-    def test_a_hanging_executable_is_rejected(self):
-        def hang(*a, **k):
-            raise subprocess.TimeoutExpired("ffmpeg", ffmpeg.PROBE_TIMEOUT)
-
-        self.assertIsNone(ffmpeg.describe("x", run=hang))
-
-    def test_a_path_given_as_a_string_works_too(self):
-        found = ffmpeg.describe("C:/x/ffmpeg.exe", run=lambda *a, **k: result(stdout=VERSION))
-        self.assertIsNotNone(found)
+            self.assertFalse(self.usable(explode))
 
 
 class Find(unittest.TestCase):
@@ -68,17 +64,18 @@ class Find(unittest.TestCase):
         names = [p.as_posix() for p in ffmpeg.candidates("D:/mine/ffmpeg.exe")]
         self.assertEqual(names[0], "D:/mine/ffmpeg.exe")
 
-    def test_a_configured_path_that_is_missing_is_reported(self):
-        path, reason, _encoders = ffmpeg.find("D:/nowhere/ffmpeg.exe")
-        self.assertIsNone(path)
-        self.assertIn("does not exist", reason)
+    def test_a_configured_path_that_is_missing_does_not_end_the_search(self):
+        """The download would be found missing again, and offered again."""
+        with tempfile.TemporaryDirectory() as folder:
+            ours = Path(folder) / "ffmpeg.exe"
+            ours.write_bytes(b"MZ")
+            with patch.object(ffmpeg, "downloaded", return_value=ours):
+                found = ffmpeg.find("D:/nowhere/ffmpeg.exe", run=lambda *a, **k: result(stdout=VERSION))
+        self.assertEqual(found, ours)
 
-    def test_nothing_found_is_explained(self):
+    def test_nothing_found_is_none(self):
         with patch.object(ffmpeg, "candidates", return_value=[]):
-            path, reason, encoders = ffmpeg.find()
-        self.assertIsNone(path)
-        self.assertIn("not installed", reason)
-        self.assertEqual(encoders, set())
+            self.assertIsNone(ffmpeg.find())
 
 
 class Install(unittest.TestCase):
@@ -142,10 +139,49 @@ class Install(unittest.TestCase):
 
     def test_a_tampered_download_is_refused_and_leaves_nothing(self):
         with self.pinned(digest="0" * 64):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(RuntimeError, "could not be verified"):
                 ffmpeg.install()
         self.assertFalse(self.target.exists(), "a refused download must not be installed")
         self.assertFalse(self.target.with_name(self.target.name + ".download").exists())
+
+    def test_a_download_larger_than_the_release_stops(self):
+        seen = []
+        with self.pinned(), patch.multiple(ffmpeg, SIZE=100, CHUNK=64):
+            with self.assertRaisesRegex(RuntimeError, "could not be verified"):
+                ffmpeg.install(progress=lambda done, total: seen.append(done))
+        self.assertEqual(seen, [64], "nothing past the known size is kept")
+
+    def test_a_failed_replacement_keeps_the_old_one(self):
+        self.target.mkdir(parents=True)
+        (self.target / "ffmpeg.exe").write_bytes(b"MZ old")
+        rename = Path.rename
+
+        def refuse(path, target):
+            if path.name == "unpacked":
+                raise PermissionError("in use")
+            return rename(path, target)
+
+        with self.pinned(), patch.object(Path, "rename", refuse):
+            with self.assertRaises(PermissionError):
+                ffmpeg.install()
+        self.assertEqual((self.target / "ffmpeg.exe").read_bytes(), b"MZ old")
+
+    def test_one_installation_at_a_time(self):
+        """A canceled download may still wait for the network when the next one starts."""
+        with ffmpeg._installing:
+            with self.pinned(), self.assertRaises(ffmpeg.Canceled):
+                ffmpeg.install(canceled=lambda: True)
+            self.assertFalse(self.target.exists())
+        with self.pinned():
+            self.assertTrue(ffmpeg.install().is_file())
+
+    def test_canceling_after_the_download_installs_nothing(self):
+        done = []
+        with self.pinned():
+            with self.assertRaises(ffmpeg.Canceled):
+                ffmpeg.install(progress=lambda so_far, total: done.append(so_far == total),
+                               canceled=lambda: bool(done and done[-1]))
+        self.assertFalse(self.target.exists())
 
     def test_canceling_leaves_nothing(self):
         with self.pinned():
@@ -170,65 +206,74 @@ class Install(unittest.TestCase):
                 names = [p.as_posix() for p in ffmpeg.candidates()]
         self.assertEqual(names, [(self.target / "ffmpeg.exe").as_posix()])
 
-    def test_an_ffmpeg_on_path_is_preferred_to_downloading_another(self):
+    def test_the_checked_download_comes_before_an_ffmpeg_on_path(self):
         self.target.mkdir(parents=True)
         (self.target / "ffmpeg.exe").write_bytes(b"MZ")
         with patch.object(ffmpeg, "folder", lambda: self.target):
             with patch.object(ffmpeg.shutil, "which", return_value="C:/tools/ffmpeg.exe"):
                 names = [p.as_posix() for p in ffmpeg.candidates()]
-        self.assertEqual(names[0], "C:/tools/ffmpeg.exe")
+        self.assertEqual(names, [(self.target / "ffmpeg.exe").as_posix(), "C:/tools/ffmpeg.exe"])
 
 
 class Fallback(unittest.TestCase):
     """The layer's view: conversion only exists when FFmpeg does."""
 
-    def relay(self, path=None):
-        found = (path, "ffmpeg version 7.1", {"libmp3lame"}) if path else (None, "none here", set())
-        return relayhooks.Relay(finder=lambda configured: found)
+    def setUp(self):
+        self.searches = []
+        self.found = None
+        self.relay = relayhooks.Relay("D:/mine/ffmpeg.exe", finder=self.search)
+        self.addCleanup(self.relay.close)
 
-    def test_without_ffmpeg_the_url_plays_directly(self):
-        relay = self.relay()
-        self.assertFalse(relay.available)
-        with patch.object(relayhooks, "_play_url", return_value="Playing Radio") as direct:
-            self.assertEqual(relay.play_url("player", "http://x/a.mp3", bool, print), "Playing Radio")
-        direct.assert_called_once()
+    def search(self, configured):
+        self.searches.append(configured)
+        return self.found
 
-    def test_without_ffmpeg_a_refused_format_asks_for_the_download(self):
-        relay = self.relay()
-        refusal = RuntimeError("The speaker rejected the audio format.")
-        with patch.object(relayhooks, "_play_url", side_effect=refusal):
-            with self.assertRaises(relayhooks.NeedsFFmpeg) as caught:
-                relay.play_url("player", "http://x/a.ogg", bool, print)
-        # The speaker's own complaint travels with the signal, so whoever
-        # offers the download can say what went wrong.
-        self.assertIs(caught.exception.problem, refusal)
+    def test_ffmpeg_is_looked_for_only_when_asked(self):
+        with patch.object(relayhooks, "play_url", return_value="Playing Radio") as play:
+            self.assertEqual(self.relay.play_url("player", "http://x/a.mp3", bool, print), "Playing Radio")
+        self.assertEqual(self.searches, [], "an address that plays as it is starts no program")
+        self.assertIsNone(play.call_args.args[4]())
+        self.assertEqual(self.searches, ["D:/mine/ffmpeg.exe"])
 
-    def test_without_ffmpeg_an_unrelated_failure_is_passed_through(self):
-        relay = self.relay()
-        with patch.object(relayhooks, "_play_url", side_effect=RuntimeError("No route to host")):
-            with self.assertRaises(RuntimeError) as caught:
-                relay.play_url("player", "http://x/a.mp3", bool, print)
-        self.assertEqual(str(caught.exception), "No route to host")
+    def test_one_installed_meanwhile_is_found_and_then_kept(self):
+        self.assertIsNone(self.relay._find())
+        with tempfile.TemporaryDirectory() as folder:
+            self.found = Path(folder) / "ffmpeg.exe"
+            self.found.write_bytes(b"MZ")
+            manager = self.relay._find()
+            self.assertIs(self.relay._find(), manager)
+            self.assertEqual(len(self.searches), 2)
 
-    def test_the_probe_runs_once(self):
-        calls = []
+    def test_closing_does_not_wait_for_a_slow_search(self):
+        """A path on a network that does not answer held the lock, and NVDA with it."""
+        searching, go = threading.Event(), threading.Event()
+        errors = []
 
-        def finder(configured):
-            calls.append(configured)
-            return None, "none here", set()
+        def slow(configured):
+            searching.set()
+            go.wait(5)
+            return Path("C:/ffmpeg.exe")
 
-        relay = relayhooks.Relay(finder=finder)
-        for _ in range(5):
-            relay.available
-        self.assertEqual(len(calls), 1, "the machine should be searched once, then remembered")
-        relay.recheck()
-        relay.available
-        self.assertEqual(len(calls), 2, "recheck must look again")
+        def look():
+            try:
+                self.relay._find()
+            except RuntimeError as error:
+                errors.append(str(error))
 
-    def test_stopping_an_unused_relay_is_harmless(self):
-        relay = self.relay()
-        relay.stop()
-        relay.close()
+        self.relay._finder = slow
+        thread = threading.Thread(target=look)
+        thread.start()
+        self.assertTrue(searching.wait(5))
+        started = time.monotonic()
+        self.relay.close()
+        self.assertLess(time.monotonic() - started, 1.0)
+        go.set()
+        thread.join(5)
+        self.assertEqual(errors, ["Local playback stopped."], "nothing starts after closing")
+
+    def test_a_relay_never_used_is_harmless(self):
+        self.relay.release("player", "http://x/a.mp3")
+        self.relay.close()
 
 
 if __name__ == "__main__":

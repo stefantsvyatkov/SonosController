@@ -5,7 +5,7 @@ format does this look for an FFmpeg and, if one is there, remux or transcode
 the stream locally so the speaker can play it.
 
 Nothing is bundled, and nothing is fetched behind the user's back.  When the
-speaker refuses a stream that conversion would fix and no FFmpeg is installed,
+speaker refuses a stream that conversion may fix and no FFmpeg is found,
 :class:`NeedsFFmpeg` asks the layer to offer the download; declining leaves
 playback exactly as it was, with the speaker's refusal reported.
 """
@@ -13,18 +13,9 @@ playback exactly as it was, with the speaker's refusal reported.
 import threading
 
 from . import ffmpeg as ffmpeg_finder
-from .urls import play_url as _play_url
-
-class NeedsFFmpeg(Exception):
-    """The speaker refused a stream that conversion would have played.
-
-    Carries the speaker's own complaint, so whoever offers the download can
-    say what went wrong as well as what would fix it.
-    """
-
-    def __init__(self, problem):
-        super().__init__(str(problem))
-        self.problem = problem
+from .i18n import _
+from .relay import RelayManager
+from .relay_urls import NeedsFFmpeg, play_url  # noqa: F401 (NeedsFFmpeg is for the layer)
 
 
 class Relay:
@@ -35,60 +26,45 @@ class Relay:
         self._finder = finder or ffmpeg_finder.find
         self._lock = threading.Lock()
         self._manager = None
-        self._checked = False
-        self.executable = None
+        self._closed = False
 
-    # -- discovery -------------------------------------------------------
-    @property
-    def available(self):
-        """Whether a usable FFmpeg was found.  Probed once, then remembered."""
-        self._resolve()
-        return self.executable is not None
+    def _find(self):
+        """The relay manager, or None when there is no FFmpeg.
 
-    def _resolve(self):
+        FFmpeg is looked for without holding the lock: a path on a network that
+        does not answer takes long, and closing must not wait for it.  Nothing
+        found is not remembered, so one installed meanwhile is found next time.
+        """
         with self._lock:
-            if self._checked:
-                return
-            self._checked = True
-            self.executable = self._finder(self._configured)[0]
-
-    def recheck(self):
-        """Forget the cached result, for when the user installs FFmpeg."""
+            manager = self._manager
+        if manager is not None and manager.available:
+            return manager
+        executable = self._finder(self._configured)
+        if executable is None:
+            return None
         with self._lock:
-            self._checked = False
-            self.executable = None
-
-    def _relay(self):
-        """Build the relay manager lazily; it starts no process until used."""
-        with self._lock:
+            if self._closed:
+                raise RuntimeError(_("Local playback stopped."))
             if self._manager is None:
-                from .relay import RelayManager
-                self._manager = RelayManager(executable=self.executable)
+                self._manager = RelayManager(executable)
+            else:
+                self._manager.executable = executable
             return self._manager
 
     # -- the layer's interface -------------------------------------------
     def play_url(self, player, url, canceled, progress, addresses=()):
-        if self.available:
-            from .relay_urls import play_url as relay_play_url
-            return relay_play_url(player, url, canceled, progress, self._relay(), addresses)
-        try:
-            return _play_url(player, url, canceled, progress)
-        except Exception as error:
-            # A format the speaker refuses is exactly what conversion fixes, so
-            # say that it could have, rather than leaving the user guessing.
-            from .relay_urls import fallback_allowed
-            if fallback_allowed(error):
-                raise NeedsFFmpeg(error) from error
-            raise
+        return play_url(player, url, canceled, progress, self._find, addresses)
 
-    def stop(self):
+    def release(self, player, media):
+        """``player`` now plays ``media``: a conversion it was playing before ends."""
         with self._lock:
             manager = self._manager
         if manager is not None:
-            manager.stop()
+            manager.release(player, media)
 
     def close(self):
         with self._lock:
+            self._closed = True
             manager, self._manager = self._manager, None
         if manager is not None:
             manager.close()

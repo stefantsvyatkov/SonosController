@@ -69,7 +69,7 @@ def enqueued(player):
     try:
         variables = subscription.events.get(timeout=EVENT_WAIT).variables
     except queue.Empty:
-        raise RuntimeError(_("The speaker did not say what is playing. Check firewall access for NVDA.")) from None
+        raise RuntimeError(_("Could not identify the audio in the queue. Check firewall access for NVDA.")) from None
     finally:
         subscription.unsubscribe(strict=False)
     uri = variables.get("enqueued_transport_uri") or ""
@@ -349,6 +349,8 @@ class SleepTimer:
 
     def describe(self):
         if self.row:
+            if self.custom == 1:
+                return _("Custom, 1 minute.")
             return _("Custom, {minutes} minutes.").format(minutes=self.custom)
         value = self.values[self.index]
         return _("Timer off") if value == 0 else _("{minutes} minutes").format(minutes=value)
@@ -361,6 +363,8 @@ class SleepTimer:
     def adjust(self, delta):
         if self.row:
             self.custom = max(1, min(90, self.custom + delta))
+            if self.custom == 1:
+                return _("1 minute")
             return _("{minutes} minutes").format(minutes=self.custom)
         self.index = max(0, min(len(self.values) - 1, self.index + delta))
         return self.describe()
@@ -370,6 +374,8 @@ class SleepTimer:
         self.player.group.coordinator.set_sleep_timer(value * 60 if value else None)
         if not value:
             return _("Timer off")
+        if value == 1:
+            return _("Timer, 1 minute")
         return _("Timer, {minutes} minutes").format(minutes=value)
 
 
@@ -496,7 +502,7 @@ class AlarmMenu:
 
     def editor(self, new=False):
         alarm = None if new else self.current()
-        rooms = self.controller.household()
+        rooms = self.controller.household(self.player)
         if alarm is not None and alarm.zone is None:
             raise RuntimeError(_("Alarm room unavailable."))
         try:

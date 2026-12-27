@@ -1,7 +1,11 @@
 """Native accessible editors with explicit field ordering and value mappings."""
 
-import wx
+import threading
 
+import wx
+from logHandler import log
+
+from . import ffmpeg
 from .controls import Slider, numbers
 from .i18n import _
 from .menus import alarm_mode_supported, parse_alarm
@@ -227,6 +231,67 @@ class AlarmDialog(wx.Dialog):
             return
         self.result = data
         self.EndModal(wx.ID_OK)
+
+
+class DownloadDialog(wx.Dialog):
+    """Downloads FFmpeg and closes by itself when that is over.
+
+    An ordinary modal dialog, so Tab, Enter and Escape work as everywhere, and
+    Cancel closes it at once: the download thread notices when it next can.
+    ``error`` is what went wrong, or None.
+    """
+
+    def __init__(self, parent):
+        super().__init__(parent, title=_("Downloading FFmpeg"))
+        self.error = None
+        self.canceled = threading.Event()
+        self.percent = 0
+        self.status = wx.StaticText(self, label=self.progress(0))
+        self.gauge = wx.Gauge(self, range=100)
+        layout = wx.BoxSizer(wx.VERTICAL)
+        layout.Add(self.status, 0, wx.ALL | wx.EXPAND, 15)
+        layout.Add(self.gauge, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 15)
+        layout.Add(self.CreateButtonSizer(wx.CANCEL), 0, wx.ALL | wx.ALIGN_RIGHT, 10)
+        self.SetSizerAndFit(layout)
+        self.CenterOnParent()
+
+    @staticmethod
+    def progress(done):
+        return _("Downloaded {done} of {total} MB").format(done=round(done / (1024 * 1024)), total=ffmpeg.size_mb())
+
+    def run(self):
+        """Show it; True when FFmpeg is installed or ``error`` says why not, False when canceled."""
+        threading.Thread(target=self.work, name="SonosFFmpegDownload", daemon=True).start()
+        try:
+            return self.ShowModal() == wx.ID_OK
+        finally:
+            # From here on the thread has no window to report to.
+            self.canceled.set()
+
+    def work(self):
+        try:
+            ffmpeg.install(self.onProgress, self.canceled.is_set)
+        except ffmpeg.Canceled:
+            return
+        except Exception as error:
+            log.debug("Installing FFmpeg failed", exc_info=True)
+            self.error = error
+        wx.CallAfter(self.finish)
+
+    def onProgress(self, done, total):
+        percent = done * 100 // total
+        if percent != self.percent:
+            self.percent = percent
+            wx.CallAfter(self.update, percent, done)
+
+    def update(self, percent, done):
+        if not self.canceled.is_set():
+            self.gauge.SetValue(percent)
+            self.status.SetLabel(self.progress(done))
+
+    def finish(self):
+        if not self.canceled.is_set():
+            self.EndModal(wx.ID_OK)
 
 
 class LocalFilesDialog(wx.Dialog):

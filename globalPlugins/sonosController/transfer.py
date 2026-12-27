@@ -12,10 +12,21 @@ def transport_state(player):
     return player.get_current_transport_info()["current_transport_state"]
 
 
+def alone(player):
+    """Whether a room is on its own and silent.
+
+    Its own transport is asked as well as the topology, which can lag behind:
+    a room that is still in the group reports the group's music.
+    """
+    return (player.group.coordinator.uid == player.uid and member_ids(player.group) == {player.uid}
+            and transport_state(player) not in PLAYING)
+
+
 class Transfer:
-    def __init__(self, controller, canceled):
+    def __init__(self, controller, canceled, began=lambda: None):
         self.controller = controller
         self.canceled = canceled
+        self.began = began
         self.source = controller.current().coordinator
         if len(controller.members(self.source.group)) != 1:
             raise RuntimeError(_("Select a room that is not grouped."))
@@ -23,7 +34,7 @@ class Transfer:
             raise RuntimeError(_("Source is not playing."))
         self.description = controller.execute("playing")
         self.targets = []
-        home = {p.uid for p in controller.household()}
+        home = {p.uid for p in controller.household(self.source)}
         for group in controller.groups():
             player = group.coordinator
             if (player.uid == self.source.uid or player.uid not in home
@@ -71,11 +82,13 @@ class Transfer:
                 target.volume = previous_volume
                 return _("Transfer canceled.")
             joined = True  # A timeout can occur after the speaker applied the request.
+            self.began()
             if (not change(self.canceled, lambda: target.join(self.source), self.source,
                            lambda: target.uid in member_ids(self.source.group))
                     or self.canceled()):
-                change(never, target.unjoin, self.source,
-                       lambda: target.uid not in member_ids(self.source.group))
+                # The old volume may be the louder one, so it waits until the
+                # room is certainly out of the group and silent.
+                change(never, target.unjoin, target, lambda: alone(target))
                 joined = False
                 target.volume = previous_volume
                 return _("Transfer canceled.")
@@ -92,13 +105,11 @@ class Transfer:
             if joined and not moved:
                 try:
                     refresh(target)
-                    coordinator = target.group.coordinator.uid
-                    # Do not detach the destination if it already became coordinator.
-                    if coordinator == self.source.uid:
-                        target.unjoin()
-                    # It has the music after all: its volume is the right one now,
-                    # and the louder one it had before would come as a shock.
-                    moved = leaving and coordinator == target.uid
+                    # It may have the music after all: then its volume is the
+                    # right one, and it must not be taken out of its own group.
+                    moved = leaving and target.group.coordinator.uid == target.uid
+                    if not moved and not alone(target):
+                        change(never, target.unjoin, target, lambda: alone(target))
                 except Exception:
                     raise RuntimeError(_(
                         "Transfer failed. Cleanup could not be confirmed. Check the rooms in the Sonos app.")) from error

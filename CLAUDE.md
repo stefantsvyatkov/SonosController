@@ -34,7 +34,7 @@ ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.t
 version is the date of the build, year.month.day with the month and day in two digits (2026.12.04); every build of
 one day has that day's name and replaces the earlier one (the owner's rule of 2 December 2026, for every app). The
 build is deterministic and refuses a package that carries an executable or native extension. It takes only the files
-its patterns name plus `_vendor`, stops at any other file in those folders, and replaces the day's earlier package only
+its patterns name plus those the `_vendor` manifest lists, stops at any other file in those folders, and replaces the day's earlier package only
 once the new one has passed its checks.
 
 For development, the junction `%APPDATA%\nvda\addons\sonosController` points at this project root and its name
@@ -76,6 +76,10 @@ These came from use with a screen reader. Do not change them without asking.
   Sonos favorites editable by the poll of that evening).
 - Speaker settings name the speaker once, when the selection reaches it, and never twice ("Move 2, Sonos Move 2").
 - Long messages and the voice announcements stay.
+- A main-layer command pressed inside a menu leaves the menu and says only its own result; Escape says "Sonos" (the
+  owner's poll, 27 December 2026).
+- Speaker settings do not offer the fixed line output of a Port or Connect (the same poll): switched on by accident it
+  can send an amplifier to full volume, and the Sonos app has it. A refused volume change is still named.
 - When one of the add-on's dialogs closes in the layer, the add-on says its result and NVDA nothing of the window
   the focus goes back to: while the user is still in the layer, nothing else is worth saying. Escape or No says where
   the user is back: the entry, the alarm, or "Sonos" after U and Control+F (the owner's polls, 3 December 2026).
@@ -85,10 +89,11 @@ These came from use with a screen reader. Do not change them without asking.
   `RETURN_WINDOW` after a key pressed in the dialog or after its close: in real NVDA the return was once handled
   before ShowModal gave control back (Escape in the rename dialog). A key that switches windows (Alt+Tab, the
   Windows key, Control+Escape) ends that wait. Braille still follows the focus. Only the program that was in front when
-  the dialog opened is a return: another one that comes in front is said. Leaving the layer or unloading the add-on
+  the dialog opened is a return: another one that comes in front is said, also in the middle of the return. Leaving the layer or unloading the add-on
   turns speech back on at once.
 - Escape while rooms are being grouped, ungrouped or moved still says how it ended, wherever the user is by then:
-  some rooms may already have changed. "Canceling..." is said only when such a change was under way.
+  some rooms may already have changed, or the result was already waiting to be said. "Canceling..." is said only once
+  the first room is about to change (`began` in `grouping.py` and `transfer.py`).
 - Editing an alarm changes only what was edited. The dialog names the sound it recognizes, but unless another one is
   chosen the alarm keeps its URI, metadata and play mode; the seconds of its time and duration stay until those are
   changed.
@@ -118,22 +123,29 @@ in `tests/test_vendor_isolation.py` guard it now:
 - One drives the vendored SoCo over HTTP against a local stand-in speaker with `xml.dom` missing.
 - One checks every unguarded standard-library import against an installed NVDA's `library.zip`.
 
-Three more patches there keep the only worker thread from waiting for good and let ended work go, each with a test:
+More patches there keep the only worker thread from waiting for good and let ended work go, each with a test:
 `get_speaker_info` (which `play_from_queue` calls too) gets the configured timeout, an ended event subscription is no
-longer registered for exit, and the request that stops the event listener has a timeout.
+longer registered for exit, one whose time ran out included, the request that stops the event listener has a timeout,
+and the listener closes its socket when it ends.
 
 ## FFmpeg
 
 The package ships no executable: a binary inside an add-on brings its license obligations along, and the store has
-no reason to trust one. `ffmpeg.py` looks for an FFmpeg the machine has (the `ffmpegPath` setting, then PATH, then a
-copy downloaded earlier) and, failing that, downloads the pinned official Windows build into NVDA's configuration
-folder, checked against its SHA-256 before anything is unpacked. Only `ffmpeg.exe` and its license are kept, and a
-candidate must identify itself as FFmpeg before it is used.
+no reason to trust one. `ffmpeg.py` looks for an FFmpeg the machine has (the `ffmpegPath` setting, then the copy
+downloaded earlier, then PATH) and, failing that, downloads the pinned official Windows build into NVDA's configuration
+folder. The download stops past the known size and is checked against its SHA-256 before anything is unpacked. Only
+`ffmpeg.exe` and its license are kept, an earlier copy stays until the new one is in its place, and a candidate must
+identify itself as an FFmpeg that can make MP3 before it is used.
 
-Nothing is fetched until the user says yes. `relayhooks.py` raises `NeedsFFmpeg` when a speaker refuses a stream
-that conversion would have played, carrying the speaker's own complaint; the layer offers the download, and on
-success replays the URL. Declining leaves playback as it was. The speaker is always tried directly first; the relay
-runs while playback lasts and stops when the source changes or the add-on unloads.
+The speaker is always tried directly first, and FFmpeg is looked for only after a refusal conversion can help with, on
+the worker thread and without holding a lock. Nothing is fetched until the user says yes: `relay_urls.py` raises
+`NeedsFFmpeg` with the refusal in words, the layer offers the download, and on success plays the address. The question
+and `DownloadDialog` are one modal block, so the layer's keys belong to the dialog until it closes; Cancel closes it at
+once, says "Sonos", and the download thread ends by itself. Declining leaves playback as it was.
+
+One stream is converted at a time for the whole home (the owner, 27 December 2026). It ends when another one starts,
+when its own room plays something else (`Relay.release`, asked with the address the speaker now reports) or when the
+add-on unloads; what other rooms play does not touch it.
 
 The pinned release is the one TikTok Live Reader installs, so a machine with both add-ons fetches one archive.
 `tests/test_ffmpeg.py` serves a stand-in archive from a local HTTP server, so no test touches the network; it covers
@@ -151,7 +163,12 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   701 may retry Play without resetting the stream; buffering is allowed up to 12 seconds.
 - Favorite playback separates source selection from Play and verifies the actual source after an ambiguous response.
 - Local files are served by a small HTTP server bound to the interface that reaches the speaker: random URLs for the
-  chosen files only, GET, HEAD and byte ranges, no directory listing. The add-on creates no firewall rules.
+  chosen files only, GET, HEAD and byte ranges, no directory listing, 32 connections at most. The add-on creates no
+  firewall rules. `serving.py` holds what this server and the FFmpeg relay share.
+- What is served belongs to a room (`serving.Holder`): the one it was started in, until another speaker fetches it, as
+  after a transfer. Playing something in a room ends only what that room had.
+- Local files replace the room's queue, so a queue that is not empty is replaced only after a question, No by default,
+  unless it holds nothing but what the add-on put there itself. Rooms grouped while the dialog was open stop it.
 - Discovery saves up to 32 speaker IPv4 addresses in NVDA's configuration and probes them first on entry; SSDP runs
   only when none answers, and stops after the response window once one speaker has replied (four seconds if none
   does). Addresses are hints, never saved room or group state. A player's port comes from its SSDP LOCATION or the
@@ -210,7 +227,8 @@ Every play the add-on starts (`urlPlay`, `localPlay`, Enter in F or H) goes thro
 puts the entry at the top of the history with `media`, the URI the speaker reports once playing. Shift+F in the
 layer (`_addPlaying`) looks that URI up, so Local favorites get only what the add-on started, even after NVDA
 restarts. Every queue has the same URI, so a queue counts as the add-on's only while its track comes from this
-computer (`localfiles.served_here`); a file or relayed stream served here never becomes a Sonos favorite, since it
+add-on: every address it serves starts with `/sonosController/` (`serving.served_here`), and `LocalFiles.entry` knows
+which file or folder a track came from. A file or relayed stream served here never becomes a Sonos favorite, since it
 plays only while NVDA runs. Anything else goes to `menus.keep`, which adds it with SoCo's `Favorites.add` unless a
 favorite with the same `source_identity` exists (the speaker reports other flags than the favorite keeps; it
 refuses a true duplicate itself with 803). A station's URI and metadata come from GetMediaInfo. A queue's album

@@ -174,5 +174,5 @@ class BreakUpTests(unittest.TestCase):
     def test_canceling_stops_before_the_next_room(self):
         Group(self.a, self.b, self.c)
         self.b.unjoin = lambda: (self.unjoin(self.b), setattr(self, "canceled", True))
-        self.assertEqual(module.break_up(self.controller, lambda: self.canceled), module.PARTIAL)
+        self.assertEqual(module.break_up(self.controller, lambda: self.canceled), module.UNGROUPING_PARTIAL)
         self.assertEqual(self.calls, [("unjoin", "B")])

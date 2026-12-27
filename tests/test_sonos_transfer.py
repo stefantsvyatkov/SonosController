@@ -1,5 +1,7 @@
 """Transfer behavior and cancellation without touching real speakers."""
+import itertools
 import unittest
+from unittest.mock import patch
 from test_sonos_backend import Player, Group, backend
 
 from support import load
@@ -102,6 +104,23 @@ class TransferTests(unittest.TestCase):
                 self.assertIn("transferred", self.transfer().commit())
                 self.assertEqual(self.calls, ["join", "source unjoin"])
                 self.assertEqual(self.target.volume, 31)
+
+    def test_a_volume_comes_back_only_once_the_room_is_out(self):
+        """The topology still shows two rooms, but the target reports the group's music."""
+        self.target.volume = 90
+        transfer = self.transfer()
+        def late_join(source):
+            self.calls.append("join")
+            self.target.state = "PLAYING"
+            self.canceled = True
+        def slow_leave():
+            self.calls.append("target unjoin")
+        self.target.join = late_join
+        self.target.unjoin = slow_leave
+        with patch.object(module.wait_for.__globals__["time"], "monotonic", side_effect=itertools.count(0, 2)):
+            with self.assertRaisesRegex(RuntimeError, "Cleanup could not be confirmed"):
+                transfer.commit()
+        self.assertEqual(self.target.volume, 31, "the loud volume must not come back over the music")
 
     def test_a_source_that_stopped_changes_nothing(self):
         transfer = self.transfer()

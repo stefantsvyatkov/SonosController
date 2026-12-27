@@ -39,7 +39,6 @@ OPTIONS = (
     Option("sub_enabled", _("Subwoofer"), gate="sub", kind="switch"),
     Option("sub_gain", _("Subwoofer level"), -15, 15, gate="sub"),
     Option("sub_crossover", _("Subwoofer crossover (Hz)"), 50, 110, gate="amp"),
-    Option("fixed_volume", _("Fixed line output"), gate="fixed", kind="switch"),
 )
 
 # Error codes a speaker returns when it simply does not offer a setting.
@@ -131,9 +130,7 @@ class Settings:
         gates = {"common": True, "soundbar": soundbar, "ultra": ultra,
                  "legacySoundbar": soundbar and not ultra, "surround": surround,
                  "sub": capability(room, "has_subwoofer"),
-                 "amp": model.lower().endswith("sonos amp"), "fixed": False}
-        if any(name in model.lower() for name in ("port", "connect", "zp80", "zp90")):
-            gates["fixed"] = capability(room, "supports_fixed_volume")
+                 "amp": model.lower().endswith("sonos amp")}
         return gates
 
     @staticmethod
@@ -198,17 +195,21 @@ class Settings:
         value = max(option.low, min(option.high, current + delta))
         if value == current:
             return self.describe(context=False)
+        # Whatever happens to the request, the old value is no longer certain.
+        self.values.pop((room.uid, option.key), None)
         if option.kind == "balance":
             room.balance = (100 - max(0, value), 100 + min(0, value))
         else:
             setattr(room, option.key,
                     bool(value) if option.kind in ("switch", "surroundMode") else value)
         # Read back, so a change the speaker ignored is not announced as made.
+        problem = None
         try:
             confirmed = self.read(room, option)
         except Exception as error:
-            self.values.pop((room.uid, option.key), None)
+            confirmed, problem = None, error
+        if confirmed is None:
             raise RuntimeError(_("Could not confirm the new value for {setting}.").format(
-                setting=option.label)) from error
-        self.values[(room.uid, option.key)] = value if confirmed is None else confirmed
+                setting=option.label)) from problem
+        self.values[(room.uid, option.key)] = confirmed
         return self.describe(context=False)

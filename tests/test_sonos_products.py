@@ -209,10 +209,10 @@ class Settings(unittest.TestCase):
         for label in ("Subwoofer crossover (Hz)", "Subwoofer level", "Night mode"):
             self.assertIn(label, offered)
 
-    def test_port_and_connect_offer_fixed_output_without_touch_controls(self):
+    def test_port_and_connect_have_no_touch_controls_and_no_fixed_output_switch(self):
         for name in ("Hi-Fi", "Record Player"):
             offered = labels(self.house, name)
-            self.assertIn("Fixed line output", offered)
+            self.assertNotIn("Fixed line output", offered)
             self.assertNotIn("Touch controls", offered)
 
 
@@ -240,7 +240,7 @@ class SoCoDrift(unittest.TestCase):
                      "add_to_queue", "play_from_queue", "get_sleep_timer", "set_sleep_timer",
                      "get_current_transport_info", "get_current_track_info",
                      "get_current_media_info", "seek", "play", "pause", "stop", "next",
-                     "previous", "clear_queue", "add_multiple_to_queue", "zone_group_state",
+                     "previous", "clear_queue", "add_multiple_to_queue", "queue_size", "get_queue", "zone_group_state",
                      "player_name", "uid", "is_visible", "ip_address", "music_library"):
             self.assertTrue(hasattr(self.core.SoCo, name) or name in ("player_name", "uid", "is_visible",
                                                                      "ip_address", "music_library"),

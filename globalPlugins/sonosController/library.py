@@ -179,6 +179,12 @@ class Library:
                 return None
             return next((entry for entry in self.history if entry.get("media") == media), None)
 
+    def recall(self, entry):
+        """The history's version of ``entry``, which may have been renamed since it was played."""
+        with self.lock:
+            self.load()
+            return self.find("history", key(entry)) or entry
+
     def add_favorite(self, entry):
         """Add a copy at the end; False when it is already there."""
         with self.lock:

@@ -23,14 +23,12 @@ class Player:
 class RelayUrlTests(unittest.TestCase):
     def test_direct_success_never_starts_relay(self):
         source = urls.AudioSource("http://example.com/live.mp3", "radio", "audio/mpeg", "Radio")
-        relay = types.SimpleNamespace(
-            available=True,
-            stop=lambda *args: None,
-            start=lambda *args: self.fail("relay started"),
-        )
+        def find_relay():
+            self.fail("FFmpeg was looked for")
+
         with patch.object(relay_urls, "resolve_audio", return_value=source), \
                 patch.object(relay_urls, "_direct", return_value=True):
-            self.assertEqual(relay_urls.play_url(Player(), source.url, relay=relay), "Playing Radio")
+            self.assertEqual(relay_urls.play_url(Player(), source.url, find_relay=find_relay), "Playing Radio")
 
     def test_direct_then_remux_then_transcode(self):
         source = urls.AudioSource("http://example.com/live.mp3", "radio", "audio/mpeg", "Radio")
@@ -45,8 +43,6 @@ class RelayUrlTests(unittest.TestCase):
                 self.failed = threading.Event()
 
         class Relay:
-            available = True
-
             def stop(self, *args):
                 pass
 
@@ -58,7 +54,7 @@ class RelayUrlTests(unittest.TestCase):
         with patch.object(relay_urls, "resolve_audio", return_value=source), \
                 patch.object(relay_urls, "_direct", side_effect=RuntimeError("The speaker did not start playing the stream.")), \
                 patch.object(relay_urls, "_confirmed_start", side_effect=[RuntimeError("Local audio fallback failed."), True]):
-            self.assertEqual(relay_urls.play_url(Player(), source.url, relay=Relay()), "Playing Radio")
+            self.assertEqual(relay_urls.play_url(Player(), source.url, find_relay=Relay), "Playing Radio")
         self.assertEqual(
             [session.url.rsplit("/", 1)[1] for session in sessions],
             ["remux_mp3", "transcode_mp3"],
@@ -69,8 +65,6 @@ class RelayUrlTests(unittest.TestCase):
         modes = []
 
         class Relay:
-            available = True
-
             def stop(self, *args):
                 pass
 
@@ -88,20 +82,30 @@ class RelayUrlTests(unittest.TestCase):
                 patch.object(relay_urls, "_direct", side_effect=RuntimeError("The speaker did not start playing the stream.")), \
                 patch.object(relay_urls, "_confirmed_start", side_effect=RuntimeError("The speaker did not start playing the stream.")):
             with self.assertRaisesRegex(RuntimeError, "firewall"):
-                relay_urls.play_url(Player(), source.url, relay=Relay())
+                relay_urls.play_url(Player(), source.url, find_relay=Relay)
         self.assertEqual(modes, ["remux_mp3"])
 
     def test_source_change_does_not_use_fallback(self):
         source = urls.AudioSource("http://example.com/live.mp3", "radio", "audio/mpeg", "Radio")
-        relay = types.SimpleNamespace(
-            available=True,
-            stop=lambda *args: None,
-            start=lambda *args: self.fail("relay started"),
-        )
+        def find_relay():
+            self.fail("FFmpeg was looked for")
+
         with patch.object(relay_urls, "resolve_audio", return_value=source), \
                 patch.object(relay_urls, "_direct", side_effect=RuntimeError("Playback source changed.")):
             with self.assertRaisesRegex(RuntimeError, "source changed"):
-                relay_urls.play_url(Player(), source.url, relay=relay)
+                relay_urls.play_url(Player(), source.url, find_relay=find_relay)
+
+    def test_a_refusal_without_ffmpeg_is_described(self):
+        source = urls.AudioSource("http://example.com/live.ogg", "radio", "application/ogg", "Radio")
+        for code, problem in (("714", "The speaker rejected the audio format."),
+                              ("716", "Command unavailable. Sonos error 716.")):
+            error = RuntimeError("UPnP error")
+            error.error_code = code
+            with self.subTest(code=code), patch.object(relay_urls, "resolve_audio", return_value=source), \
+                    patch.object(relay_urls, "_direct", side_effect=error):
+                with self.assertRaises(relay_urls.NeedsFFmpeg) as offered:
+                    relay_urls.play_url(Player(), source.url)
+                self.assertEqual(str(offered.exception), problem)
 
     def test_only_decoder_related_errors_allow_fallback(self):
         for code in ("703", "704", "714", "716", "737", "738", "739"):

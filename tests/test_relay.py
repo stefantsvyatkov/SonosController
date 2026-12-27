@@ -11,6 +11,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -36,7 +37,6 @@ class FakeJob:
 class FakeProcess:
     def __init__(self, output=b"\xff\xfb" * 8192):
         self.stdout = BytesIO(output)
-        self.stderr = BytesIO(b"")
         self.returncode = None
         self.terminated = False
         self.killed = False
@@ -58,8 +58,9 @@ class FakeProcess:
 
 
 class Player:
-    def __init__(self, address="127.0.0.1"):
+    def __init__(self, address="127.0.0.1", uid="Living Room"):
         self.ip_address = address
+        self.uid = uid
         self.group = types.SimpleNamespace(members=[self], coordinator=self)
 
 
@@ -136,7 +137,7 @@ class RelayTests(unittest.TestCase):
 
     def test_wrong_host_and_post_are_rejected(self):
         session = self.manager.start(Player(), self.source, "transcode_mp3")
-        connection = http.client.HTTPConnection(session.server.address, session.server.port, timeout=2)
+        connection = http.client.HTTPConnection(session.server.location, timeout=2)
         connection.putrequest("GET", session.path, skip_host=True)
         connection.putheader("Host", "127.0.0.1:1")
         connection.endheaders()
@@ -181,6 +182,40 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 404)
         error.exception.close()
 
+    def test_another_room_does_not_end_a_conversion(self):
+        """Playing a favorite in the kitchen used to silence the radio converted for the living room."""
+        living, kitchen = Player(), Player("127.0.0.2", "Kitchen")
+        session = self.manager.start(living, self.source, "transcode_mp3")
+        with urlopen(session.url, timeout=2) as response:
+            response.read(4)
+        self.manager.release(kitchen, "x-sonosapi-stream:s1")
+        self.manager.release(living, session.url)
+        self.assertTrue(session.active, "the room still plays it")
+        self.manager.release(living, "x-sonosapi-stream:s1")
+        self.assertFalse(session.active)
+        self.assertIsNone(self.manager.current)
+
+    def test_a_conversion_moved_to_another_room_ends_with_that_room(self):
+        living, bedroom = Player("192.0.2.10"), Player("127.0.0.1", "Bedroom")
+        with patch.object(relay, "local_address", return_value="127.0.0.1"):
+            session = self.manager.start(living, self.source, "transcode_mp3", [bedroom.ip_address])
+        with urlopen(session.url, timeout=2) as response:
+            response.read(4)
+        self.manager.release(living, "x-sonosapi-stream:s1")
+        self.assertTrue(session.active)
+        self.manager.release(bedroom, "x-sonosapi-stream:s1")
+        self.assertFalse(session.active)
+
+    def test_closing_does_not_wait_for_a_process_that_will_not_end(self):
+        """The job ends them all; two seconds for each would hold NVDA up."""
+        session = self.manager.start(Player(), self.source, "transcode_mp3")
+        process = self.manager.start_process(session)
+        order = []
+        self.jobs[0].close = lambda: (order.append("job"), setattr(process, "returncode", 1))
+        process.terminate = lambda: order.append("terminate")
+        self.manager.close()
+        self.assertEqual(order, ["job"])
+
     def test_concurrent_starts_leave_one_current_session(self):
         def start(index):
             source = types.SimpleNamespace(
@@ -196,8 +231,8 @@ class RelayTests(unittest.TestCase):
 
     def test_connection_limit_rejects_extra_request_without_process(self):
         session = self.manager.start(Player(), self.source, "transcode_mp3")
-        self.assertTrue(self.manager.connection_gate.acquire(blocking=False))
-        self.assertTrue(self.manager.connection_gate.acquire(blocking=False))
+        self.assertTrue(self.manager.process_gate.acquire(blocking=False))
+        self.assertTrue(self.manager.process_gate.acquire(blocking=False))
         try:
             with self.assertRaises(HTTPError) as error:
                 urlopen(session.url, timeout=2)
@@ -205,8 +240,8 @@ class RelayTests(unittest.TestCase):
             error.exception.close()
             self.assertFalse(self.processes)
         finally:
-            self.manager.connection_gate.release()
-            self.manager.connection_gate.release()
+            self.manager.process_gate.release()
+            self.manager.process_gate.release()
 
     @unittest.skipUnless(os.name == "nt", "Windows Job Objects are Windows-only")
     def test_real_job_shutdown_terminates_child(self):

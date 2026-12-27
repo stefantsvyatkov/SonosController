@@ -13,14 +13,15 @@ unpacked.  Nothing is fetched until the user says yes.
 Where it looks, first hit wins:
 
 1. The path set in NVDA's configuration, if the user pointed at one.
-2. ``ffmpeg`` on ``PATH``: an FFmpeg already installed saves the download.
-3. The copy this module downloaded.
+2. The copy this module downloaded and checked.
+3. ``ffmpeg`` on ``PATH``: an FFmpeg already installed saves the download.
 """
 
 import hashlib
 import shutil
 import ssl
 import subprocess
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -30,8 +31,8 @@ from .i18n import _
 #: How long to wait for ``ffmpeg -version`` before giving up on a candidate.
 PROBE_TIMEOUT = 5
 
-#: Encoders the fallback needs; without libmp3lame it can only remux.
-REQUIRED_ENCODER = "libmp3lame"
+#: The encoder conversion needs, as FFmpeg's own build line names it.
+REQUIRED_ENCODER = "--enable-libmp3lame"
 
 #: The official Windows build, pinned by version and checked by digest.  The
 #: same release the TikTok Live Reader add-on installs, so a machine with both
@@ -46,6 +47,8 @@ MEMBERS = {
     "LICENSE.txt": "ffmpeg-9.0.2-essentials_build/LICENSE",
 }
 CHUNK = 256 * 1024
+#: One installation at a time: a canceled one may still wait for the network.
+_installing = threading.Lock()
 
 
 class Canceled(Exception):
@@ -78,12 +81,12 @@ def candidates(configured=""):
     found = []
     if configured:
         found.append(Path(configured))
-    on_path = shutil.which("ffmpeg")
-    if on_path:
-        found.append(Path(on_path))
     ours = downloaded()
     if ours is not None:
         found.append(ours)
+    on_path = shutil.which("ffmpeg")
+    if on_path:
+        found.append(Path(on_path))
     unique = []
     for path in found:
         if path not in unique:
@@ -91,55 +94,35 @@ def candidates(configured=""):
     return unique
 
 
-def describe(executable, run=None):
-    """Return ``(version, encoders)`` for a candidate, or ``None`` if unusable.
+def usable(executable, run=None):
+    """Whether a candidate is an FFmpeg that can make MP3.
 
     The executable is asked to identify itself rather than trusted on its
     name, so a stray file called ffmpeg.exe cannot be launched as a decoder.
     """
     run = run or subprocess.run
-    # Normalize first: a relative path with forward slashes does not always
-    # start on Windows, and candidates can arrive as plain strings.
-    executable = Path(executable)
     try:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        result = run([str(executable), "-hide_banner", "-version"],
+        # As a Path: a relative path with forward slashes does not always start
+        # on Windows, and candidates can arrive as plain strings.
+        result = run([str(Path(executable)), "-hide_banner", "-version"],
                      capture_output=True, text=True, timeout=PROBE_TIMEOUT,
                      creationflags=creationflags)
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
+        return False
     output = (result.stdout or "") + (result.stderr or "")
-    if "ffmpeg version" not in output.lower():
-        return None
-    version = output.split("\n", 1)[0].strip()
-    # The build line lists the options it was compiled with.
-    encoders = {name for name in (REQUIRED_ENCODER, "aac", "libopus") if "--enable-" + name in output}
-    if "aac" not in encoders:
-        encoders.add("aac")  # the native AAC encoder is always present
-    return version, encoders
+    return result.returncode == 0 and "ffmpeg version" in output.lower() and REQUIRED_ENCODER in output
 
 
 def find(configured="", run=None):
-    """Locate a usable FFmpeg.
-
-    Returns ``(path, version, encoders)``, or ``(None, reason, set())`` with a
-    message suitable for speaking when nothing usable was found.
-    """
-    if configured and not Path(configured).exists():
-        return None, _("The configured FFmpeg path does not exist."), set()
+    """The path of a usable FFmpeg, or None."""
     for path in candidates(configured):
         try:
-            if not path.is_file():
-                continue
+            if path.is_file() and usable(path, run):
+                return path
         except OSError:
             continue
-        details = describe(path, run)
-        if details is not None:
-            version, encoders = details
-            return path, version, encoders
-    return None, _("FFmpeg is not installed."), set()
+    return None
 
 
 def _tls():
@@ -162,15 +145,24 @@ def install(progress=None, canceled=lambda: False):
 
     ``progress(done, total)`` is called with the bytes downloaded so far, and
     ``canceled()`` returning True stops the download (:class:`Canceled`).
-    Raises OSError or ValueError on failure.  Everything happens in a scratch
-    folder that is removed either way, so a failed or canceled install never
-    leaves a half-written FFmpeg behind for :func:`find` to pick up.
+    Raises RuntimeError with a message to speak when the download is not the
+    expected one, and OSError on other failures.  Everything happens in a
+    scratch folder that is removed either way, so a failed or canceled install
+    never leaves a half-written FFmpeg behind for :func:`find` to pick up, and
+    an FFmpeg installed earlier stays until the new one is in its place.
     """
+    def check():
+        if canceled():
+            raise Canceled()
+
     target = folder()
+    while not _installing.acquire(timeout=0.2):
+        check()
     work = target.with_name(target.name + ".download")
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
+    old = work / "old"
     try:
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
         archive = work / "ffmpeg.zip"
         digest = hashlib.sha256()
         done = 0
@@ -179,28 +171,38 @@ def install(progress=None, canceled=lambda: False):
             urllib.request.urlopen(request, timeout=30, context=_tls()) as response,
             open(archive, "wb") as out,
         ):
-            total = int(response.headers.get("Content-Length") or SIZE)
             while True:
-                if canceled():
-                    raise Canceled()
+                check()
                 chunk = response.read(CHUNK)
                 if not chunk:
                     break
+                done += len(chunk)
+                # Whatever else answers at that address must not fill the disk.
+                if done > SIZE:
+                    break
                 out.write(chunk)
                 digest.update(chunk)
-                done += len(chunk)
                 if progress:
-                    progress(done, total)
-        if digest.hexdigest() != SHA256:
-            raise ValueError(_("The downloaded file is not the expected FFmpeg executable."))
+                    progress(done, SIZE)
+        if done != SIZE or digest.hexdigest() != SHA256:
+            raise RuntimeError(_("The FFmpeg download could not be verified."))
+        check()
         unpacked = work / "unpacked"
         unpacked.mkdir()
         with zipfile.ZipFile(archive) as zipped:
             for name, member in MEMBERS.items():
                 with zipped.open(member) as source, open(unpacked / name, "wb") as copy:
                     shutil.copyfileobj(source, copy)
-        shutil.rmtree(target, ignore_errors=True)
-        unpacked.rename(target)
+        check()
+        if target.exists():
+            target.rename(old)
+        try:
+            unpacked.rename(target)
+        except OSError:
+            if old.exists():
+                old.rename(target)
+            raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        _installing.release()
     return target / "ffmpeg.exe"

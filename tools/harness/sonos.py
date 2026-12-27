@@ -628,6 +628,15 @@ class SimPlayer:
         if start:
             playback.state = "PLAYING"
 
+    @property
+    def queue_size(self):
+        self._call("Browse(queue)")
+        return len(self.coordinator().playback.queue)
+
+    def get_queue(self, start=0, max_items=100, **kwargs):
+        self._call("Browse(queue)")
+        return self.coordinator().playback.queue[start:start + max_items]
+
     def clear_queue(self):
         self._call("RemoveAllTracksFromQueue")
         self.coordinator().playback.queue = []
