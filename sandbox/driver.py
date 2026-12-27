@@ -36,7 +36,7 @@ VK = {
     "home": 0x24, "end": 0x23,
     "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "pageup": 0x21, "pagedown": 0x22,
-    "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20, "delete": 0x2E, "f2": 0x71,
+    "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20, "delete": 0x2E, "f2": 0x71, "f15": 0x7E,
 }
 
 
@@ -197,6 +197,7 @@ class Run:
                 time.sleep(3)
                 self.check("NVDA speaks through speechLog, which shows cuts",
                            "Loaded synthDriver speechLog" in self.log.text())
+                self.check("NVDA may bring its dialogs in front", let_dialogs_come_forward())
                 return self.check("NVDA started", True,
                                   f"{time.monotonic() - started:.1f} s")
             time.sleep(0.5)
@@ -215,6 +216,21 @@ class Run:
 TOGGLE = "nvda+shift+control+s"
 
 SW_RESTORE = 9
+SPI_SETFOREGROUNDLOCKTIMEOUT = 0x2001
+
+
+def let_dialogs_come_forward():
+    """Let NVDA bring its own dialogs in front, as an installed NVDA may.
+
+    The sandbox runs NVDA portable, without UIAccess, and Windows kept its first
+    dialog behind the desktop; brought forward by the driver, it got the keys but
+    NVDA read nothing of it (27 December 2026).  Without the foreground lock the
+    dialogs open as they do for a user.  Only the sandbox's own setting changes.
+    """
+    # Windows takes this only from the process that made the last key press.
+    press("f15")
+    time.sleep(0.2)
+    return bool(user32.SystemParametersInfoW(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, None, 0))
 
 
 def raise_window(title, timeout=5):
@@ -226,14 +242,19 @@ def raise_window(title, timeout=5):
     the desktop instead.  A user sees the dialog and clicks or alt-tabs to it;
     the driver has to do the same thing deliberately.  This is a property of
     running NVDA portable, not of the add-on.
+
+    With the foreground lock off (``let_dialogs_come_forward``) the dialog is in
+    front already and is left alone.
     """
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         handle = user32.FindWindowW(None, title)
-        if handle:
-            user32.ShowWindow(handle, SW_RESTORE)
-            user32.SwitchToThisWindow(handle, True)
-            user32.SetForegroundWindow(handle)
+        if handle and user32.IsWindowVisible(handle):
+            time.sleep(0.4)
+            if user32.GetForegroundWindow() != handle:
+                user32.ShowWindow(handle, SW_RESTORE)
+                user32.SwitchToThisWindow(handle, True)
+                user32.SetForegroundWindow(handle)
             time.sleep(0.6)
             return handle
         time.sleep(0.1)
@@ -547,15 +568,19 @@ def play_station(run, name):
     press("control+a")
     type_text("http://127.0.0.1:8765/live.ogg")
     return open_dialog(run, "enter", "Sonos Controller",
-                       r"rejected the audio format.*FFmpeg may be able to play this stream", name)
+                       r"(?s)rejected the audio format.*FFmpeg may be able to play this stream", name)
 
 
 def scenario_media(run):
     """The question before a queue is replaced, and the FFmpeg download as NVDA reads it."""
     if not run.wait_for_nvda():
         return
-    if not enter_layer(run):
+    heard = enter_layer(run)
+    if not heard:
         return
+    # The layer opens on Kitchen, the first room by name; Living Room has the queue to lose.
+    if "Living Room" not in heard:
+        run.press_and_hear("right", r"^Living Room, ", "Right reaches Living Room")
     if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
         if open_dialog(run, "enter", "Local audio", r"Replace the current queue in Living Room\?",
                        "a queue is replaced only after a question"):
