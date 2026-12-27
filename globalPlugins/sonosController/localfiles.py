@@ -9,16 +9,20 @@ from urllib.parse import urlsplit
 
 from .grouping import member_ids
 from .i18n import _
-from .serving import Holder, Server, local_address, new_route
+from .serving import Server, local_address, new_route
+from .util import transient
 from . import vendors
 
 #: Refuse folders bigger than this; each batch of 16 is one speaker request.
 MAX_FILES = 1000
 #: Tracks per AddMultipleURIsToQueue request, as SoCo chunks them.
 QUEUE_BATCH = 16
-#: How many things played earlier stay served: one for each room that may still
-#: be playing its own files.
-MAX_SHARES = 16
+#: How many files or folders stay served, those fetched last.  Which room still
+#: plays one is not known for certain (the Sonos app moves music too), and
+#: ending it too early would leave that room silent at its next track.
+MAX_SHARES = 32
+#: Tracks per request when a queue is looked through.
+QUEUE_PAGE = 100
 
 MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav",
         ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "application/ogg",
@@ -26,12 +30,16 @@ MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav",
 
 
 class QueueInUse(Exception):
-    """The room has a queue the files would replace, so the user decides."""
+    """The room has a queue the files would replace, so the user decides.
 
-    def __init__(self, player, entry):
+    ``state`` is the queue the question is about: an answer holds for it alone.
+    """
+
+    def __init__(self, player, entry, state):
         super().__init__()
         self.player = player
         self.entry = entry
+        self.state = state
         self.room = player.player_name
         self.members = member_ids(player.group)
 
@@ -82,11 +90,10 @@ def byte_range(header, size):
     return start, end, True
 
 
-class Share(Holder):
-    """The files of one file or folder that was played, and who plays them."""
+class Share:
+    """The files of one file or folder that was played."""
 
-    def __init__(self, player, entry):
-        super().__init__(player)
+    def __init__(self, entry):
         self.entry = entry
         self.files = {}
         self.requested = set()
@@ -112,7 +119,7 @@ class AudioServer:
                 self.serve(True)
             def serve(self, body):
                 route = urlsplit(self.path).path
-                share = owner.find(self.path)
+                share = owner.find(self.path, fetched=body)
                 if share is None:
                     self.send_error(404)
                     return
@@ -141,7 +148,6 @@ class AudioServer:
                         self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                     self.end_headers()
                     if body:
-                        share.client = self.client_address[0]
                         share.requested.add(route)
                         file.seek(start)
                         left = end - start + 1
@@ -156,15 +162,18 @@ class AudioServer:
                             pass
         self.server = Server(address, Handler, "SonosAudioHTTP")
 
-    def find(self, url):
+    def find(self, url, fetched=False):
         """What the address belongs to, or None when it is not served any more."""
         route = urlsplit(url).path
         with self.lock:
-            return next((share for share in self.shares if route in share.files), None)
+            share = next((share for share in self.shares if route in share.files), None)
+            if share is not None and fetched:
+                self.shares = [other for other in self.shares if other is not share] + [share]
+            return share
 
-    def share(self, player, entry, paths):
-        """Serve ``paths`` to the speakers; returns the share and an address and type for each."""
-        share = Share(player, entry)
+    def prepare(self, entry, paths):
+        """Give ``paths`` addresses; returns the share, not yet served, and an address and type for each."""
+        share = Share(entry)
         address, port = self.server.server_address
         served = []
         for path in paths:
@@ -175,22 +184,12 @@ class AudioServer:
             route = new_route(os.path.basename(filename))
             share.files[route] = (filename, mime)
             served.append((f"http://{address}:{port}{route}", mime))
-        with self.lock:
-            self.shares = self.shares[1 - MAX_SHARES:] + [share]
         return share, served
 
-    def forget(self, share):
+    def serve(self, share):
+        """Start answering for ``share``; past the limit, what was not fetched for the longest ends."""
         with self.lock:
-            self.shares = [other for other in self.shares if other is not share]
-
-    def replaced(self, player, share):
-        """``share`` has taken the queue of ``player``: what it played before is over.
-
-        What another room plays stays, or its next track would have nothing to
-        load.
-        """
-        with self.lock:
-            self.shares = [other for other in self.shares if other is share or not other.held_by(player)]
+            self.shares = self.shares[1 - MAX_SHARES:] + [share]
 
     def close(self):
         self.server.close()
@@ -226,25 +225,34 @@ class LocalFiles:
         shares = (server.find(uri) for server in servers)
         return next((share.entry for share in shares if share is not None), None)
 
-    def replaceable(self, player):
-        """Whether replacing the queue loses nothing: it is empty, or holds only files played from here."""
-        size = player.queue_size
-        if size == 0:
-            return True
-        try:
-            first = player.get_queue(0, 1)[0].resources[0].uri
-        except Exception:
-            return False
-        with self.lock:
-            servers = list(self.servers.values())
-        return any(share is not None and len(share.files) == size
-                   for share in (server.find(first) for server in servers))
+    def queue(self, player):
+        """What ``player``'s queue is, and whether replacing it loses nothing.
 
-    def play(self, player, entry, canceled=lambda: False, replace=False):
+        It does not when the queue is empty or holds only files played from here.
+        """
+        try:
+            page = player.get_queue(0, QUEUE_PAGE)
+            state, seen = page.update_id, len(page)
+            # The first track that is somebody else's settles it.
+            while all(self.entry(track.resources[0].uri) is not None for track in page):
+                if seen >= page.total_matches:
+                    return (player.uid, state), True
+                page = player.get_queue(seen, QUEUE_PAGE)
+                if not page or page.update_id != state:
+                    break
+                seen += len(page)
+            return (player.uid, state), False
+        except Exception as error:
+            if transient(error):
+                raise
+            # Something in it SoCo cannot read is not the add-on's.
+            return (player.uid, None), False
+
+    def play(self, player, entry, canceled=lambda: False, agreed=None):
         """Replace the queue of ``player``'s group with a file or a folder and play it.
 
-        Raises :class:`QueueInUse` when there is a queue to lose and ``replace``
-        does not say that the user agreed.
+        Raises :class:`QueueInUse` when there is a queue to lose, unless it is
+        the one the user ``agreed`` to replace.
         """
         structures = vendors.soco().data_structures
         DidlMusicTrack = structures.DidlMusicTrack
@@ -253,21 +261,22 @@ class LocalFiles:
         if canceled():
             return ""
         player = player.group.coordinator
-        if not replace and not self.replaceable(player):
-            raise QueueInUse(player, entry)
         server = self.server_for(player)
-        share, served = server.share(player, entry, paths)
+        share, served = server.prepare(entry, paths)
         items = [DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
                                 resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
                  for path, (url, mime) in zip(paths, served)]
         first = items[0].resources[0].uri
+        # Looked at last, so that nothing slow stands between this and the change.
+        state, ours = self.queue(player)
+        if canceled():
+            return ""
+        if not ours and state != agreed:
+            raise QueueInUse(player, entry, state)
         added = 0
         try:
-            if canceled():
-                server.forget(share)
-                return ""
             player.clear_queue()
-            server.replaced(player, share)
+            server.serve(share)
             # AddMultipleURIsToQueue takes sixteen tracks per request, so a
             # large folder costs a handful of requests instead of one each.
             for start in range(0, len(items), QUEUE_BATCH):

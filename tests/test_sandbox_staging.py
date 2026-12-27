@@ -125,7 +125,7 @@ class Staging(unittest.TestCase):
         living = vendors.soco().discover()[0]
         self.addCleanup(household.household().station.server_close)
         self.addCleanup(household.household().station.shutdown)
-        self.assertEqual(living.queue_size, 1)
+        self.assertEqual(living.get_queue().total_matches, 1)
         address = f"http://127.0.0.1:{household.STATION_PORT}/live.ogg"
         with urlopen(address, timeout=5) as response:
             source = relay_urls.AudioSource(address, "radio", response.headers["Content-Type"],

@@ -33,23 +33,6 @@ def served_here(uri):
         return False
 
 
-class Holder:
-    """Which room plays what is served: the one it was started in, until another speaker fetches it.
-
-    Music moved to another room is fetched by that room's speaker from then on.
-    An Amp Multi has one address for all its rooms, so the room counts as well.
-    """
-
-    def __init__(self, player):
-        self.room = player.uid
-        self.address = player.ip_address
-        self.client = None
-
-    def held_by(self, player):
-        moved = self.client not in (None, self.address)
-        return (self.client or self.address) == player.ip_address and (moved or self.room == player.uid)
-
-
 class Server(ThreadingHTTPServer):
     """An HTTP server on its own thread, bound to one address, with a limit on its connections."""
 

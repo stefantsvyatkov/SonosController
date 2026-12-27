@@ -270,6 +270,11 @@ class DownloadDialog(wx.Dialog):
             # From here on the thread has no window to report to.
             self.canceled.set()
 
+    def cancel(self):
+        """Close it from outside, when the add-on is unloaded."""
+        self.canceled.set()
+        self.EndModal(wx.ID_CANCEL)
+
     def work(self):
         try:
             ffmpeg.install(self.onProgress, self.canceled.is_set)

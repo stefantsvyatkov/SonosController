@@ -240,7 +240,7 @@ class SoCoDrift(unittest.TestCase):
                      "add_to_queue", "play_from_queue", "get_sleep_timer", "set_sleep_timer",
                      "get_current_transport_info", "get_current_track_info",
                      "get_current_media_info", "seek", "play", "pause", "stop", "next",
-                     "previous", "clear_queue", "add_multiple_to_queue", "queue_size", "get_queue", "zone_group_state",
+                     "previous", "clear_queue", "add_multiple_to_queue", "get_queue", "zone_group_state",
                      "player_name", "uid", "is_visible", "ip_address", "music_library"):
             self.assertTrue(hasattr(self.core.SoCo, name) or name in ("player_name", "uid", "is_visible",
                                                                      "ip_address", "music_library"),
@@ -263,6 +263,9 @@ class SoCoDrift(unittest.TestCase):
             self.assertTrue(hasattr(soco.exceptions, name) and hasattr(simulator, name), name)
         self.assertTrue(hasattr(soco.data_structures_entry, "from_didl_string"))
         self.assertTrue(hasattr(soco.data_structures, "DidlResource"))
+        queue = soco.data_structures.Queue([], number_returned=0, total_matches=0, update_id=7)
+        for name in ("total_matches", "update_id"):
+            self.assertTrue(hasattr(queue, name) and hasattr(simulator.Queue([]), name), name)
         events_base = importlib.import_module(package + ".events_base")
         service = importlib.import_module(package + ".services").Service
         subscription = importlib.import_module(package + ".events").Subscription

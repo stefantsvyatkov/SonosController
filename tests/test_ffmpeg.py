@@ -272,7 +272,6 @@ class Fallback(unittest.TestCase):
         self.assertEqual(errors, ["Local playback stopped."], "nothing starts after closing")
 
     def test_a_relay_never_used_is_harmless(self):
-        self.relay.release("player", "http://x/a.mp3")
         self.relay.close()
 
 

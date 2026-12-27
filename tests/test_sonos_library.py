@@ -39,9 +39,6 @@ class Relay:
         name = self.names.get(url, url)
         return self.played(f"Playing {name}", name)
 
-    def release(self, player, media):
-        pass
-
     def close(self):
         pass
 
@@ -146,6 +143,25 @@ class Adding(LibraryTest):
         asked = len(boxes)
         self.assertEqual(self.play_folder(self.folder("two")), "Playing two")
         self.assertEqual(len(boxes), asked)
+
+    def test_an_answer_holds_only_for_the_queue_it_was_about(self):
+        living = self.session.household.find("Living Room")
+        mine, late = (DidlMusicTrack(name, resources=[DidlResource(f"x-file-cifs://nas/{name}.mp3")])
+                      for name in ("mine", "late"))
+        living.playback.queue = [mine]
+        answers = []
+
+        def answer(message, caption="", style=0, parent=None):
+            answers.append(message)
+            if len(answers) == 1:
+                living.playback.queue = [mine, late]  # Somebody adds a song from a phone.
+                return self.session.wx.YES
+            return self.session.wx.NO
+
+        with patch.object(self.session.wx, "MessageBox", answer):
+            self.assertEqual(self.play_folder(self.folder()), "Sonos")
+        self.assertEqual(len(answers), 2, "the other queue is asked about again")
+        self.assertEqual(len(living.playback.queue), 2)
 
     def test_rooms_grouped_while_the_dialog_was_open_change_nothing(self):
         kitchen = self.session.household.find("Kitchen")

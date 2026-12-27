@@ -122,6 +122,48 @@ class TransferTests(unittest.TestCase):
                 transfer.commit()
         self.assertEqual(self.target.volume, 31, "the loud volume must not come back over the music")
 
+    def test_a_volume_that_could_not_be_set_is_restored_only_in_a_silent_room(self):
+        """Another command had started the destination by then: its old volume is the louder one."""
+        self.target.volume = 90
+        transfer = self.transfer()
+        test = self
+
+        class Target(type(self.target)):
+            @property
+            def volume(self):
+                return self.level
+
+            @volume.setter
+            def volume(self, value):
+                self.level = value
+                if value == 31:
+                    self.state = test.now
+                    raise OSError("offline")
+
+        self.target.level = 90
+        del self.target.volume
+        self.target.__class__ = Target
+        for self.now, problem, volume in (("PLAYING", "Cleanup could not be confirmed", 31),
+                                          ("STOPPED", "Transfer could not be confirmed", 90)):
+            self.target.state, self.target.level = "STOPPED", 90
+            with self.subTest(self.now), self.assertRaisesRegex(RuntimeError, problem):
+                transfer.commit()
+            self.assertEqual(self.target.level, volume)
+        self.assertEqual(self.calls, [])
+
+    def test_a_destination_taken_by_another_group_is_left_there(self):
+        third = Player("k", "Kitchen")
+        transfer = self.transfer()
+        def taken(source):
+            self.calls.append("join")
+            Group(third, self.target)
+            raise ValueError("refused")
+        self.target.join = taken
+        with self.assertRaisesRegex(RuntimeError, "Cleanup could not be confirmed"):
+            transfer.commit()
+        self.assertEqual(self.calls, ["join"], "it is not ours to take out")
+        self.assertEqual(self.target.volume, 31)
+
     def test_a_source_that_stopped_changes_nothing(self):
         transfer = self.transfer()
         self.source.state = "STOPPED"

@@ -55,13 +55,6 @@ class Relay:
     def play_url(self, player, url, canceled, progress, addresses=()):
         return play_url(player, url, canceled, progress, self._find, addresses)
 
-    def release(self, player, media):
-        """``player`` now plays ``media``: a conversion it was playing before ends."""
-        with self._lock:
-            manager = self._manager
-        if manager is not None:
-            manager.release(player, media)
-
     def close(self):
         with self._lock:
             self._closed = True

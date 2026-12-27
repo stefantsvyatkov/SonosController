@@ -524,9 +524,6 @@ class OptionalFFmpeg(EmulatorTest):
                 return "Playing Radio"
             raise self.error
 
-        def release(self, player, media):
-            pass
-
         def close(self):
             pass
 
@@ -617,6 +614,15 @@ class OptionalFFmpeg(EmulatorTest):
                 raise error
 
             self.assertEqual(self.play(explode), [said])
+
+    def test_unloading_the_add_on_under_the_question_downloads_nothing(self):
+        def answer(*args):
+            self.running.plugin.terminate()
+            return self.running.wx.YES
+
+        with patch.object(self.running.wx, "MessageBox", answer):
+            self.assertEqual(self.play(lambda *args: self.fail("downloaded")), [])
+        self.assertEqual(self.running.dialogs, [])
 
     def test_unloading_the_add_on_closes_the_download(self):
         def install(progress, canceled):

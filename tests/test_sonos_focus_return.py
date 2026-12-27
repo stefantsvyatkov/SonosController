@@ -81,6 +81,18 @@ class FocusReturn(LibraryTest):
         self.rename()
         self.assertEqual(self.session.return_focus(other=True), WINDOW)
 
+    def test_a_focus_in_another_process_of_the_same_window_may_come_later(self):
+        """A store app's window belongs to one process and what is in it to another."""
+        self.rename()
+        frame, inside = (types.SimpleNamespace(processID=os.getpid() + n) for n in (1, 2))
+        speech = self.session.speech_module
+        plugin = self.session.plugin
+        plugin.event_foreground(frame, lambda: None)
+        plugin.event_gainFocus(frame, lambda: speech.speakMessage("Window"))
+        plugin.event_gainFocus(inside, lambda: speech.speakMessage("Inside"))
+        self.assertEqual(self.session.speech.drain(), [])
+        self.assertNotEqual(self.mode(), speech.SpeechMode.off)
+
     def test_another_program_in_the_middle_of_the_return_is_said(self):
         self.rename()
         back, other = (types.SimpleNamespace(processID=os.getpid() + n) for n in (1, 2))

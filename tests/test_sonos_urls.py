@@ -41,6 +41,35 @@ class Player:
         return {'current_transport_state': self.state}
 
 class UrlTests(unittest.TestCase):
+    def setUp(self):
+        # Names are never looked up here: only what is written as an address is at home.
+        def lookup(host, port):
+            if not host.replace('.', '').isdigit():
+                host = '93.184.215.14'
+            return [(None, None, None, '', (host, 0))]
+        patcher = patch.object(urls.socket, 'getaddrinfo', lookup)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_public_list_does_not_lead_into_the_home(self):
+        asked = []
+        def get(url, **kwargs):
+            asked.append(url)
+            if url.endswith('/list.m3u'):
+                return Response(url, 'audio/x-mpegurl', b'http://192.168.1.1/reboot')
+            if url.endswith('/moved'):
+                return Response(url, 'audio/mpeg', status=302, Location='http://127.0.0.1:8080/x')
+            return Response(url, 'audio/mpeg')
+        with self.assertRaisesRegex(RuntimeError, 'no reachable') as refused:
+            urls.resolve_audio('http://example.com/list.m3u', get=get)
+        self.assertEqual(str(refused.exception.__cause__), 'The audio URL points to your local network.')
+        with self.assertRaisesRegex(RuntimeError, 'points to your local network'):
+            urls.resolve_audio('http://example.com/moved', get=get)
+        self.assertEqual(asked, ['http://example.com/list.m3u', 'http://example.com/moved'])
+        # The user's own server at home may do both.
+        self.assertEqual(urls.resolve_audio('http://192.168.1.5/list.m3u', get=get).url, 'http://192.168.1.1/reboot')
+        self.assertEqual(urls.resolve_audio('http://192.168.1.5/moved', get=get).url, 'http://127.0.0.1:8080/x')
+
     def test_playlist_resolves_and_html_rejected(self):
         def get(url, **kwargs):
             if url.endswith('.pls'):

@@ -58,9 +58,8 @@ class FakeProcess:
 
 
 class Player:
-    def __init__(self, address="127.0.0.1", uid="Living Room"):
+    def __init__(self, address="127.0.0.1"):
         self.ip_address = address
-        self.uid = uid
         self.group = types.SimpleNamespace(members=[self], coordinator=self)
 
 
@@ -182,29 +181,27 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 404)
         error.exception.close()
 
-    def test_another_room_does_not_end_a_conversion(self):
-        """Playing a favorite in the kitchen used to silence the radio converted for the living room."""
-        living, kitchen = Player(), Player("127.0.0.2", "Kitchen")
-        session = self.manager.start(living, self.source, "transcode_mp3")
-        with urlopen(session.url, timeout=2) as response:
-            response.read(4)
-        self.manager.release(kitchen, "x-sonosapi-stream:s1")
-        self.manager.release(living, session.url)
-        self.assertTrue(session.active, "the room still plays it")
-        self.manager.release(living, "x-sonosapi-stream:s1")
-        self.assertFalse(session.active)
-        self.assertIsNone(self.manager.current)
+    def test_a_speaker_that_stops_listening_ends_the_conversion(self):
+        """Nothing else tells the add-on that the room plays something else now."""
+        class Endless:
+            def read(self, size):
+                time.sleep(0.01)
+                return b"\xff\xfb" * (size // 2)
 
-    def test_a_conversion_moved_to_another_room_ends_with_that_room(self):
-        living, bedroom = Player("192.0.2.10"), Player("127.0.0.1", "Bedroom")
-        with patch.object(relay, "local_address", return_value="127.0.0.1"):
-            session = self.manager.start(living, self.source, "transcode_mp3", [bedroom.ip_address])
+            def close(self):
+                pass
+
+        process = FakeProcess()
+        process.stdout = Endless()
+        self.manager.popen = lambda *_args, **_kwargs: process
+        session = self.manager.start(Player(), self.source, "transcode_mp3")
         with urlopen(session.url, timeout=2) as response:
-            response.read(4)
-        self.manager.release(living, "x-sonosapi-stream:s1")
-        self.assertTrue(session.active)
-        self.manager.release(bedroom, "x-sonosapi-stream:s1")
-        self.assertFalse(session.active)
+            response.read(100)
+            self.assertFalse(process.terminated)
+        deadline = time.monotonic() + 5
+        while not process.terminated and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(process.terminated)
 
     def test_closing_does_not_wait_for_a_process_that_will_not_end(self):
         """The job ends them all; two seconds for each would hold NVDA up."""

@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .serving import Holder, Server, local_address, new_route
+from .serving import Server, local_address, new_route
 
 try:
     from ctypes import wintypes
@@ -181,9 +181,8 @@ class _WindowsJob:
             self._kernel32.CloseHandle(handle)
 
 
-class RelaySession(Holder):
-    def __init__(self, manager, server, player, source, mode, clients):
-        super().__init__(player)
+class RelaySession:
+    def __init__(self, manager, server, source, mode, clients):
         self.manager = manager
         self.server = server
         self.source = source
@@ -272,7 +271,6 @@ class RelayServer:
                 if not owner.manager.process_gate.acquire(blocking=False):
                     self.send_error(503)
                     return
-                session.client = client
                 process = None
                 try:
                     process = owner.manager.start_process(session)
@@ -374,7 +372,9 @@ class RelayManager:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         try:
-            self._job().assign(process)
+            # Under the lock, or the job could be closed before it has the process.
+            with self.lock:
+                self._job().assign(process)
             session.add_process(process)
         except Exception:
             self.terminate_process(process)
@@ -399,7 +399,11 @@ class RelayManager:
             pass
 
     def start(self, player, source, mode, clients=()):
-        """Convert ``source`` for ``player``; one stream at a time, so an earlier one ends."""
+        """Convert ``source`` for ``player``; one stream at a time, so an earlier one ends.
+
+        Nothing else has to end one: a speaker that plays something else closes
+        its connection, and FFmpeg goes with it.
+        """
         if mode not in MODES:
             raise ValueError("Unknown relay mode.")
         if not self.available:
@@ -412,7 +416,7 @@ class RelayManager:
             previous = self.current
             if address not in self.servers:
                 self.servers[address] = RelayServer(self, address)
-            session = RelaySession(self, self.servers[address], player, source, mode, allowed)
+            session = RelaySession(self, self.servers[address], source, mode, allowed)
             self.current = session
         if previous is not None:
             previous.close()
@@ -423,16 +427,6 @@ class RelayManager:
             if self.current is session:
                 self.current = None
         session.close()
-
-    def release(self, player, media):
-        """``player`` now plays ``media``: end what was converted for it before.
-
-        A conversion another room plays goes on.
-        """
-        with self.lock:
-            session = self.current
-        if session is not None and session.path not in media and session.held_by(player):
-            self.stop(session)
 
     def close(self):
         with self.lock:

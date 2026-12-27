@@ -126,7 +126,7 @@ in `tests/test_vendor_isolation.py` guard it now:
 More patches there keep the only worker thread from waiting for good and let ended work go, each with a test:
 `get_speaker_info` (which `play_from_queue` calls too) gets the configured timeout, an ended event subscription is no
 longer registered for exit, one whose time ran out included, the request that stops the event listener has a timeout,
-and the listener closes its socket when it ends.
+and the listener closes its socket when it ends, reads at most 1 MiB of an event and waits ten seconds for it.
 
 ## FFmpeg
 
@@ -144,8 +144,8 @@ and `DownloadDialog` are one modal block, so the layer's keys belong to the dial
 once, says "Sonos", and the download thread ends by itself. Declining leaves playback as it was.
 
 One stream is converted at a time for the whole home (the owner, 27 December 2026). It ends when another one starts,
-when its own room plays something else (`Relay.release`, asked with the address the speaker now reports) or when the
-add-on unloads; what other rooms play does not touch it.
+when the speaker closes its connection, as it does when it plays something else, or when the add-on unloads. The
+add-on does not guess which room has it.
 
 The pinned release is the one TikTok Live Reader installs, so a machine with both add-ons fetches one archive.
 `tests/test_ffmpeg.py` serves a stand-in archive from a local HTTP server, so no test touches the network; it covers
@@ -165,10 +165,14 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
 - Local files are served by a small HTTP server bound to the interface that reaches the speaker: random URLs for the
   chosen files only, GET, HEAD and byte ranges, no directory listing, 32 connections at most. The add-on creates no
   firewall rules. `serving.py` holds what this server and the FFmpeg relay share.
-- What is served belongs to a room (`serving.Holder`): the one it was started in, until another speaker fetches it, as
-  after a transfer. Playing something in a room ends only what that room had.
+- The last 32 files or folders played stay served, by when a speaker last fetched from them (`MAX_SHARES`). Which room
+  still plays one is not known for certain: the Sonos app moves music too, and an Amp Multi has one address for all
+  its rooms.
 - Local files replace the room's queue, so a queue that is not empty is replaced only after a question, No by default,
-  unless it holds nothing but what the add-on put there itself. Rooms grouped while the dialog was open stop it.
+  unless every track in it is one the add-on put there. The answer holds for that room and that queue (`update_id`)
+  alone: another queue by then is asked about again. Rooms grouped while the dialog was open stop it.
+- A playlist or a redirect from the internet that points into the local network is refused; an address of the user's
+  own at home may lead there.
 - Discovery saves up to 32 speaker IPv4 addresses in NVDA's configuration and probes them first on entry; SSDP runs
   only when none answers, and stops after the response window once one speaker has replied (four seconds if none
   does). Addresses are hints, never saved room or group state. A player's port comes from its SSDP LOCATION or the
@@ -180,7 +184,8 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   others the older dialog mode. A volume change a fixed-output Port or Connect refuses is named as fixed volume.
 - Transfer and grouping reuse the rooms found on entry. Both wait for fresh topology after each change before
   confirming; commands are not repeated blindly, and partial changes are reported. A transfer is carried through once
-  the source starts to leave, and the target's old volume comes back only if the music did not move.
+  the source starts to leave, and the target's old volume comes back only once the target is certainly on its own and
+  silent (`Transfer._undo`); a target somebody else has put in another group is left there.
 - Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
   alarm's room offer only the selected room's own household (`Controller.household`).
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user

@@ -505,6 +505,20 @@ def _patch_soco() -> None:
 		"        except OSError:\n",
 	)
 	_replace(listener, "from urllib.error import URLError\n", "")
+	# It read as much as any caller announced, for as long as that took.
+	_replace(
+		listener,
+		"        content_length = int(headers[\"content-length\"])\n",
+		"        content_length = int(headers[\"content-length\"])\n"
+		"        if not 0 <= content_length <= 1048576:\n"
+		"            self.send_error(413)\n"
+		"            return\n",
+	)
+	_replace(
+		listener,
+		"    Inherits from `soco.events_base.EventNotifyHandlerBase`.\n    \"\"\"\n",
+		"    Inherits from `soco.events_base.EventNotifyHandlerBase`.\n    \"\"\"\n\n    timeout = 10\n",
+	)
 	# Its socket stayed open for as long as NVDA ran.
 	_replace(
 		listener,

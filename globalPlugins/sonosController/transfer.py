@@ -71,53 +71,62 @@ class Transfer:
             raise RuntimeError(_("Source is not playing."))
         if self.canceled():
             return _("Transfer canceled.")
-        joined = False
-        leaving = False
-        moved = False
+        joined = leaving = moved = False
+        failure = None
         previous_volume = target.volume
         source_volume = self.source.volume
         try:
             target.volume = source_volume
-            if self.canceled():
-                target.volume = previous_volume
-                return _("Transfer canceled.")
-            joined = True  # A timeout can occur after the speaker applied the request.
-            self.began()
-            if (not change(self.canceled, lambda: target.join(self.source), self.source,
+            if not self.canceled():
+                joined = True  # A timeout can occur after the speaker applied the request.
+                self.began()
+                if (change(self.canceled, lambda: target.join(self.source), self.source,
                            lambda: target.uid in member_ids(self.source.group))
-                    or self.canceled()):
-                # The old volume may be the louder one, so it waits until the
-                # room is certainly out of the group and silent.
-                change(never, target.unjoin, target, lambda: alone(target))
-                joined = False
-                target.volume = previous_volume
-                return _("Transfer canceled.")
-            # From here the music moves: it is carried through rather than left
-            # between the two rooms, and a late answer is checked, not repeated.
-            leaving = True
-            change(never, self.source.unjoin, target,
-                   lambda: self.source.uid not in member_ids(target.group))
-            moved = True
-            self.controller.select(target.group)
-            wait_for(never, target, lambda: transport_state(target) in PLAYING, lambda player: None)
-            return _("Audio transferred to {room}.").format(room=target.player_name)
+                        and not self.canceled()):
+                    # From here the music moves: it is carried through rather than left
+                    # between the two rooms, and a late answer is checked, not repeated.
+                    leaving = True
+                    change(never, self.source.unjoin, target,
+                           lambda: self.source.uid not in member_ids(target.group))
+                    moved = True
+                    self.controller.select(target.group)
+                    wait_for(never, target, lambda: transport_state(target) in PLAYING, lambda player: None)
+                    return _("Audio transferred to {room}.").format(room=target.player_name)
         except Exception as error:
-            if joined and not moved:
-                try:
-                    refresh(target)
-                    # It may have the music after all: then its volume is the
-                    # right one, and it must not be taken out of its own group.
-                    moved = leaving and target.group.coordinator.uid == target.uid
-                    if not moved and not alone(target):
-                        change(never, target.unjoin, target, lambda: alone(target))
-                except Exception:
-                    raise RuntimeError(_(
-                        "Transfer failed. Cleanup could not be confirmed. Check the rooms in the Sonos app.")) from error
-            if not moved:
-                try:
-                    target.volume = previous_volume
-                except Exception:
-                    raise RuntimeError(_(
-                        "Transfer failed. Could not restore the destination volume.")) from error
-            raise RuntimeError(_(
-                "Transfer could not be confirmed. Check playback and grouping in the Sonos app.")) from error
+            failure = error
+        if not moved:
+            try:
+                moved = self._undo(target, joined, leaving)
+            except Exception as error:
+                raise RuntimeError(_(
+                    "Transfer failed. Cleanup could not be confirmed. Check the rooms in the Sonos app."
+                )) from (failure or error)
+        if not moved:
+            try:
+                target.volume = previous_volume
+            except Exception as error:
+                raise RuntimeError(_(
+                    "Transfer failed. Could not restore the destination volume.")) from (failure or error)
+        if failure is None:
+            return _("Transfer canceled.")
+        raise RuntimeError(_(
+            "Transfer could not be confirmed. Check playback and grouping in the Sonos app.")) from failure
+
+    def _undo(self, target, joined, leaving):
+        """Leave the target on its own and silent, as it was; True when it has the music after all.
+
+        Its old volume may be the louder one, so it comes back only once this is
+        certain: anything else raises.  A target that got the music keeps the
+        volume it has, and must not be taken out of its own group.
+        """
+        refresh(target)
+        coordinator = target.group.coordinator.uid
+        if leaving and coordinator == target.uid:
+            return True
+        if joined and coordinator in (self.source.uid, target.uid):
+            # Also when it seems to be out: the topology can lag behind a join
+            # that has just been sent.
+            change(never, target.unjoin, target, lambda: alone(target))
+        elif not alone(target):
+            raise RuntimeError("The destination is in use")
+        return False

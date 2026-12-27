@@ -407,6 +407,42 @@ class VendorIsolationTests(unittest.TestCase):
         )
         self.assertIn("nothing-left", output)
 
+    def test_the_event_listener_reads_only_what_an_event_can_be(self):
+        """Any program on the network can reach it while an event is waited for."""
+        output = run_isolated(
+            r'''
+            import socket
+            import sys
+            import threading
+            import time
+            from pathlib import Path
+
+            sys.path.insert(0, str(Path.cwd()))
+            import vendors
+            soco, _ = vendors.load()
+            events = soco.config.EVENTS_MODULE
+            server = events.EventServer(("127.0.0.1", 0), events.EventNotifyHandler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def notify(length):
+                with socket.create_connection(server.server_address, timeout=5) as caller:
+                    caller.sendall(b"NOTIFY / HTTP/1.1\r\nContent-Length: " + length + b"\r\n\r\n")
+                    return caller.recv(1000)
+
+            for length in (b"1048577", b"-1"):
+                assert b" 413 " in notify(length).splitlines()[0], length
+            events.EventNotifyHandler.timeout = 0.3
+            started = time.monotonic()
+            # Announced and never sent: the connection ends instead of holding a thread.
+            notify(b"1000")
+            assert time.monotonic() - started < 3
+            server.shutdown()
+            server.server_close()
+            print("bounded")
+            '''
+        )
+        self.assertIn("bounded", output)
+
     @unittest.skipUnless(NVDA_LIBRARY.is_file(), "needs an installed NVDA")
     def test_every_unguarded_import_exists_in_frozen_nvda(self):
         """Frozen NVDA carries only the standard-library modules its own code uses."""

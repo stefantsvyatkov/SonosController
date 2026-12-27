@@ -76,7 +76,7 @@
     "soco/data_structures.py": "74e44a2dcbc5295c8a62f806885ce136c612ff97c29dc10875eeb0ee3a25277c",
     "soco/data_structures_entry.py": "bf1e6d165c1626b57b996c4a0dcda23dbe8ec6edd6f848f62f8cc5717387ddfd",
     "soco/discovery.py": "548d5cb70c351457dc024410cf8fa8523be186a861297e5fb66a0e0e9864a244",
-    "soco/events.py": "43aaaa345b4b132c09d5e83e9a1019f99671a2f6c803ad6195b8d5a223dc2590",
+    "soco/events.py": "d0814a16abad6e7048e3879792bfbcb66580e2d5c452c0b8ef7deb12dda64630",
     "soco/events_base.py": "8c5d257177dc798c4aca2e8ce491b7be03f5bf92f34f7d38e185c9aa2de3ebd4",
     "soco/exceptions.py": "3805322b264d4ce30d650a458da3100413facc46b1ab68ce44390aab21150483",
     "soco/favorites.py": "4b4375c11cca1ad81378a8f380b5982f61c7168bf5b6085adf82079b1a0ccd7d",

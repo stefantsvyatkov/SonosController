@@ -89,6 +89,8 @@ class EventNotifyHandler(BaseHTTPRequestHandler, EventNotifyHandlerBase):
     Inherits from `soco.events_base.EventNotifyHandlerBase`.
     """
 
+    timeout = 10
+
     def __init__(self, *args, **kwargs):
         # The SubscriptionsMap instance created when this module is imported.
         # This is referenced by soco.events_base.EventNotifyHandlerBase.
@@ -103,6 +105,9 @@ class EventNotifyHandler(BaseHTTPRequestHandler, EventNotifyHandlerBase):
         """
         headers = requests.structures.CaseInsensitiveDict(self.headers)
         content_length = int(headers["content-length"])
+        if not 0 <= content_length <= 1048576:
+            self.send_error(413)
+            return
         content = self.rfile.read(content_length)
         self.handle_notification(headers, content)
         self.send_response(200)

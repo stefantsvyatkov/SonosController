@@ -94,6 +94,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.dialogOpen = False
         self.returnUntil = 0.0
         self.returnProcess = None
+        self.returned = False
         self.hushed = None
         self.changingRooms = False
         self.localFiles = LocalFiles()
@@ -184,11 +185,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         process = getattr(obj, "processID", None)
         if process == os.getpid():
             return False
-        return self.returnProcess in (None, process) or (self.hushed is not None and not front)
+        return self.returnProcess in (None, process) or (self.returned and not front)
 
     def _noteReturn(self):
         """Remember the program in front before a dialog opens over it."""
         import api
+        self.returned = False
         process = getattr(api.getForegroundObject(), "processID", None)
         # One dialog straight after another: the program behind both is the first one's.
         if process != os.getpid():
@@ -210,6 +212,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def event_foreground(self, obj, nextHandler):
         # NVDA's own handler is what stops the speech, so it runs hushed too.
         if self._returning(obj, front=True):
+            self.returned = True
             self._hush()
         elif getattr(obj, "processID", None) == os.getpid():
             self._unhush()
@@ -391,12 +394,16 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                                  group.coordinator.player_name, member_ids(group))
                     continue
                 elif action == "localPlay":
-                    player, entry, members, replace = payload
+                    player, entry, members, agreed = payload
+                    if "kind" not in entry:
+                        # Here rather than in the dialog: a path on a network
+                        # that does not answer would hold NVDA up.
+                        entry = files_entry(**entry)
                     # Somebody may have grouped the rooms while the dialog was open.
                     refresh(player)
                     if member_ids(player.group) != members:
                         raise RuntimeError(_("Room grouping has changed. Try again."))
-                    message = self._playEntry(controller, player, entry, canceled, generation, replace)
+                    message = self._playEntry(controller, player, entry, canceled, generation, agreed)
                 elif action == "urlStart":
                     urlPlayer = controller.current().coordinator
                     wx.CallAfter(self._showUrl, generation, urlPlayer.player_name, urlPlayer)
@@ -510,7 +517,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             elif message:
                 wx.CallAfter(self._announce, generation, message)
 
-    def _playEntry(self, controller, player, entry, canceled, generation, replace=False):
+    def _playEntry(self, controller, player, entry, canceled, generation, agreed=None):
         """Play an address, file, folder or Sonos favorite the add-on keeps, then remember it."""
         kind = entry["kind"]
         if kind == "url":
@@ -521,7 +528,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             if message and entry["title"] == entry["url"]:
                 entry = dict(entry, title=getattr(message, "name", "") or entry["url"])
         elif kind == "files":
-            message = self.localFiles.play(player, entry, canceled, replace)
+            message = self.localFiles.play(player, entry, canceled, agreed)
         else:
             favorite = find_favorite(player, entry["uri"])
             message = play_favorite(player, favorite, canceled)
@@ -532,12 +539,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def _record(self, player, entry):
         """Put what started at the top of the history, with the URI the speaker now plays."""
         try:
-            coordinator = player.group.coordinator
-            media = coordinator.get_current_media_info().get("uri", "")
-            if media:
-                self.relay.release(coordinator, media)
+            media = player.group.coordinator.get_current_media_info().get("uri", "")
         except Exception:
-            log.debug("Sonos: could not read what is playing", exc_info=True)
             media = ""
         try:
             self.library.remember(entry, media)
@@ -825,8 +828,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 if dialog.ShowModal() != wx.ID_OK:
                     self._stay(generation)
                 elif generation == self.generation:
-                    entry = files_entry(dialog.result["path"], dialog.result["recursive"])
-                    self._enqueue(("localPlay", (player, entry, members, False)))
+                    self._enqueue(("localPlay", (player, dialog.result, members, None)))
             finally:
                 dialog.Destroy()
         self._modal(generation, show)
@@ -921,7 +923,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             if answer != wx.YES:
                 self._stay(generation)
             elif generation == self.generation:
-                self._enqueue(("localPlay", (queued.player, queued.entry, queued.members, True)))
+                self._enqueue(("localPlay", (queued.player, queued.entry, queued.members, queued.state)))
         self._modal(generation, show)
 
     def _offerFFmpeg(self, generation, refusal, payload):
@@ -937,6 +939,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 # still waiting to hear what happened to the stream.
                 self._announce(generation, str(refusal))
                 return
+            if self.closed or generation != self.generation:
+                return  # NVDA reloaded the add-on under the question.
             dialog = self.download = DownloadDialog(parent, self._expectReturn)
             try:
                 if not dialog.run():
@@ -965,7 +969,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.stop.set()
         self.transferCancel.set()
         if self.download is not None:
-            self.download.EndModal(wx.ID_CANCEL)
+            self.download.cancel()
         if self._inputHookRegistered:
             try:
                 inputCore.decide_executeGesture.unregister(self._onGesture)

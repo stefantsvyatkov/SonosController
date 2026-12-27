@@ -3,6 +3,7 @@ import http.client
 import os
 from pathlib import Path
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -14,6 +15,10 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from test_sonos_backend import backend
 from support import load
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+from harness.sonos import Queue  # noqa: E402
 
 localfiles, serving = load("localfiles"), load("serving")
 AudioServer, audio_files = localfiles.AudioServer, localfiles.audio_files
@@ -34,12 +39,8 @@ class Room:
         self.group = SimpleNamespace(coordinator=self, members=[self])
         self.queue = []
 
-    @property
-    def queue_size(self):
-        return len(self.queue)
-
     def get_queue(self, start, count):
-        return self.queue[start:start + count]
+        return Queue(self.queue, start, count)
 
     def clear_queue(self):
         self.queue = []
@@ -98,43 +99,63 @@ class LocalFileTests(unittest.TestCase):
         files.play(living, {"path": str(self.file)})
         files.play(kitchen, {"path": str(self.root)})
         self.assertEqual(living.fetch(), b"0123456789")
-        # A new file in the same room does end the old one.
-        old = living.queue[0].resources[0].uri
-        files.play(living, {"path": str(self.file)})
-        with self.assertRaises(HTTPError) as error:
-            urlopen(old, timeout=3)
-        self.assertEqual(error.exception.code, 404)
-        error.exception.close()
         self.assertEqual(files.entry(living.queue[0].resources[0].uri), {"path": str(self.file)})
-        self.assertIsNone(files.entry(old))
 
-    def test_music_moved_to_another_room_stays_with_it(self):
+    def test_what_was_not_fetched_for_the_longest_ends_first(self):
+        """The Sonos app moves music between rooms, so only this is certain."""
         files = self.local()
-        living, kitchen = Room("Living Room"), Room("Kitchen", "127.0.0.2")
-        files.play(living, {"path": str(self.file)})
-        moved = kitchen.queue = living.queue
-        kitchen.fetch()  # From here on the kitchen's speaker fetches it.
-        files.play(living, {"path": str(self.file)})
-        self.assertEqual(kitchen.fetch(), b"0123456789")
-        files.play(kitchen, {"path": str(self.file)}, replace=True)
-        kitchen.queue = moved
+        rooms = [Room(str(number)) for number in range(4)]
+        with patch.object(localfiles, "MAX_SHARES", 3):
+            for room in rooms[:3]:
+                files.play(room, {"path": str(self.file)})
+            rooms[0].fetch()
+            files.play(rooms[3], {"path": str(self.file)})
+        for room in (rooms[0], rooms[2], rooms[3]):
+            self.assertEqual(room.fetch(), b"0123456789")
         with self.assertRaises(HTTPError) as error:
-            kitchen.fetch()
+            rooms[1].fetch()
         error.exception.close()
 
     def test_a_queue_is_kept_until_the_user_agrees(self):
         files = self.local()
         room = Room("Living Room")
-        room.queue = [track("x-file-cifs://nas/song.mp3")]
+        song = track("x-file-cifs://nas/song.mp3")
+        room.queue = [song]
         with self.assertRaises(localfiles.QueueInUse) as question:
             files.play(room, {"path": str(self.file)})
         self.assertEqual(question.exception.room, "Living Room")
-        self.assertEqual(len(room.queue), 1)
-        files.play(room, {"path": str(self.file)}, replace=True)
-        # Something the user queued after the add-on's file is worth a question again.
-        room.queue.append(track("x-file-cifs://nas/song.mp3"))
+        self.assertEqual(room.queue, [song])
+        files.play(room, {"path": str(self.root)}, agreed=question.exception.state)
+        # As many tracks as the add-on put there, but one of them is the user's.
+        (self.root / "track 3.mp3").write_bytes(b"audio")
+        files.play(room, {"path": str(self.root)})
+        room.queue[1] = song
         with self.assertRaises(localfiles.QueueInUse):
-            files.play(room, {"path": str(self.file)})
+            files.play(room, {"path": str(self.file)}, agreed=question.exception.state)
+        self.assertIn(song, room.queue)
+
+    def test_a_long_queue_is_looked_through_to_its_end(self):
+        for number in range(3, 8):
+            (self.root / f"track {number}.mp3").write_bytes(b"audio")
+        files = self.local()
+        room = Room("Living Room")
+        with patch.object(localfiles, "QUEUE_PAGE", 2):
+            files.play(room, {"path": str(self.root)})
+            self.assertGreater(len(room.queue), 4)
+            files.play(room, {"path": str(self.root)})
+            room.queue[-1] = track("x-file-cifs://nas/song.mp3")
+            with self.assertRaises(localfiles.QueueInUse):
+                files.play(room, {"path": str(self.root)})
+
+    def test_a_queue_nobody_can_read_is_asked_about(self):
+        room = Room("Living Room")
+        with patch.object(Room, "get_queue", side_effect=ValueError("odd metadata")):
+            with self.assertRaises(localfiles.QueueInUse) as question:
+                self.local().play(room, {"path": str(self.file)})
+            self.assertEqual(self.local().play(room, {"path": str(self.file)}, agreed=question.exception.state),
+                             "Playing track 2")
+        with patch.object(Room, "get_queue", side_effect=TimeoutError()), self.assertRaises(TimeoutError):
+            self.local().play(room, {"path": str(self.file)})
 
     def test_a_queue_that_cannot_be_cleared_keeps_playing(self):
         files = self.local()
@@ -148,7 +169,8 @@ class LocalFileTests(unittest.TestCase):
     def test_a_crowd_of_connections_is_turned_away(self):
         server = AudioServer("127.0.0.1")
         self.addCleanup(server.close)
-        _share, served = server.share(Room("Living Room"), {}, [self.file])
+        share, served = server.prepare({}, [self.file])
+        server.serve(share)
         address = server.server.server_address
         gate = server.server.gate = threading.BoundedSemaphore(2)
         idle = [socket.create_connection(address, timeout=3) for _ in range(2)]
@@ -180,7 +202,8 @@ class LocalFileTests(unittest.TestCase):
     def test_http_get_head_ranges_and_scope(self):
         server = AudioServer("127.0.0.1")
         self.addCleanup(server.close)
-        share, [(url, mime)] = server.share(Room("Living Room"), {}, [self.file])
+        share, [(url, mime)] = server.prepare({}, [self.file])
+        server.serve(share)
         self.assertEqual(mime, "audio/mpeg")
         self.assertTrue(serving.served_here(url))
         with urlopen(Request(url, method="HEAD"), timeout=3) as r:

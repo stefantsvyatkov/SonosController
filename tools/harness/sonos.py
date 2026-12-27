@@ -628,14 +628,9 @@ class SimPlayer:
         if start:
             playback.state = "PLAYING"
 
-    @property
-    def queue_size(self):
-        self._call("Browse(queue)")
-        return len(self.coordinator().playback.queue)
-
     def get_queue(self, start=0, max_items=100, **kwargs):
         self._call("Browse(queue)")
-        return self.coordinator().playback.queue[start:start + max_items]
+        return Queue(self.coordinator().playback.queue, start, max_items)
 
     def clear_queue(self):
         self._call("RemoveAllTracksFromQueue")
@@ -855,6 +850,15 @@ class DidlResource:
     def __init__(self, uri, protocol_info="", **kwargs):
         self.uri = uri
         self.protocol_info = protocol_info
+
+
+class Queue(list):
+    """What SoCo returns for a queue; ``update_id`` changes with what is in it."""
+
+    def __init__(self, tracks, start=0, max_items=100):
+        super().__init__(tracks[start:start + max_items])
+        self.total_matches = len(tracks)
+        self.update_id = hash(tuple(id(track) for track in tracks))
 
 
 class DidlMusicTrack:

@@ -1,6 +1,8 @@
 """Bounded URL inspection and source-aware local Sonos playback."""
 from dataclasses import dataclass
+import ipaddress
 import os
+import socket
 import time
 from urllib.parse import quote, urljoin, urlsplit, urlunsplit, unquote
 from xml.etree import ElementTree as ET
@@ -140,6 +142,15 @@ def clean_url(url):
 URL_SAFE = "/%:@!$&'()*+,;=-._~?[]"
 
 
+def _at_home(address):
+    """Whether an address leads to this computer or into the local network."""
+    try:
+        found = socket.getaddrinfo(urlsplit(address).hostname, None)
+        return any(not ipaddress.ip_address(entry[4][0].split("%")[0]).is_global for entry in found)
+    except (OSError, ValueError):
+        return False  # The request itself says what is wrong with it.
+
+
 def resolve_audio(url, get=None, canceled=lambda: False):
     if canceled():
         raise Canceled()
@@ -158,6 +169,10 @@ def resolve_audio(url, get=None, canceled=lambda: False):
     def resolve(address, depth, visited):
         check()
         address = clean_url(address)
+        # A list or a redirect from the internet has no business at home; an
+        # address the user gave, and what it leads to there, does.
+        if depth and _at_home(address) and not _at_home(clean_url(url)):
+            raise RuntimeError(_("The audio URL points to your local network."))
         if address in visited or depth > 4:
             raise RuntimeError(_("Playlist or redirect loop detected."))
         visited = visited | {address}
