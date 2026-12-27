@@ -350,7 +350,9 @@ dialogs, log level 12, the staged add-on). It speaks through BST Radio's `speech
 for the tests (`BST Radio\Windows\shared\scripts\nvda`, staged by `Run-Sandbox.ps1 -SpeechLog`): silence as long as
 the text would take to say, and in NVDA's log each utterance cut off before its end. NVDA's silent synthesizer
 finishes at once and can never show a cut. `driver.py` presses keys with SendInput, reads the
-speech from NVDA's log and writes `results.txt`: one PASS/FAIL line per check, then the transcript. Each call
+speech from NVDA's log and writes `results.txt`: one PASS/FAIL line per check, then the transcript. First it
+turns off the sandbox's foreground lock: a portable NVDA has no UIAccess, and Windows kept its first dialog behind the
+desktop, where NVDA read nothing of it (27 December 2026); an installed NVDA has no such limit. Each call
 removes the earlier run folders. Changing `SandboxAgent.ps1` needs `-Stop` first: the running agent keeps its copy.
 
 The sandbox's network sits behind its own virtual switch, so SSDP never reaches real speakers. The agent copies
