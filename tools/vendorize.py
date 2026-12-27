@@ -487,6 +487,15 @@ def _patch_soco() -> None:
 		"            try:\n"
 		"                del self.subscriptions[subscription.sid]\n",
 	)
+	# One whose time had run out was not even unregistered.
+	_replace(
+		events,
+		"        if self.time_left == 0:\n            return None\n\n        # Send an unsubscribe request like this:\n",
+		"        if self.time_left == 0:\n"
+		"            self._cancel_subscription()\n"
+		"            return None\n\n"
+		"        # Send an unsubscribe request like this:\n",
+	)
 	# The request that wakes the listener to stop it had no timeout either.
 	listener = DESTINATION / "soco" / "events.py"
 	_replace(
@@ -496,6 +505,21 @@ def _patch_soco() -> None:
 		"        except OSError:\n",
 	)
 	_replace(listener, "from urllib.error import URLError\n", "")
+	# Its socket stayed open for as long as NVDA ran.
+	_replace(
+		listener,
+		"        while not self.stop_flag.is_set():\n            self.server.handle_request()\n",
+		"        try:\n"
+		"            while not self.stop_flag.is_set():\n"
+		"                self.server.handle_request()\n"
+		"        finally:\n"
+		"            self.server.server_close()\n",
+	)
+	_replace(
+		listener,
+		"    allow_reuse_address = True\n",
+		"    allow_reuse_address = True\n    daemon_threads = True\n    block_on_close = False\n",
+	)
 	# An event that never came left the subscription and its listener behind.
 	_replace(
 		zone,

@@ -544,6 +544,7 @@ class SubscriptionBase:
         # If the subscription has timed out, an attempt to
         # unsubscribe from it will fail silently.
         if self.time_left == 0:
+            self._cancel_subscription()
             return None
 
         # Send an unsubscribe request like this:

@@ -1,11 +1,12 @@
 """Package the junction-compatible root layout without build dependencies."""
 from pathlib import Path
+import json
 import os
 import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from vendorize import check as check_vendor_tree
+from vendorize import DESTINATION as VENDOR, MANIFEST as VENDOR_MANIFEST, check as check_vendor_tree
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_TIME = (1980, 1, 1, 0, 0, 0)
@@ -15,14 +16,14 @@ ARCHIVE_TIME = (1980, 1, 1, 0, 0, 0)
 #: lists every file.  Anything else in these folders is a mistake: a log, a copy
 #: of a configuration or another work file must not be published by accident.
 PATTERNS = ("manifest.ini", "COPYING.txt", "globalPlugins/sonosController/*.py", "doc/*/readme.html")
-VENDOR = ROOT / "globalPlugins" / "sonosController" / "_vendor"
 
 
 def _files():
     compiled = {path for folder in ("globalPlugins", "doc") for path in (ROOT / folder).rglob("*")
                 if "__pycache__" in path.parts or path.suffix in (".pyc", ".pyo")}
     files = {path for pattern in PATTERNS for path in ROOT.glob(pattern)}
-    files |= {path for path in VENDOR.rglob("*") if path.is_file()} - compiled
+    vendored = json.loads(VENDOR_MANIFEST.read_text(encoding="utf-8"))["files"]
+    files |= {VENDOR / name for name in vendored} | {VENDOR_MANIFEST}
     present = {path for folder in ("globalPlugins", "doc") for path in (ROOT / folder).rglob("*")
                if path.is_file()} - compiled
     if present - files:

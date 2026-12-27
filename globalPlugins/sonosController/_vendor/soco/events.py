@@ -80,6 +80,8 @@ class EventServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     """A TCP server which handles each new request in a new thread."""
 
     allow_reuse_address = True
+    daemon_threads = True
+    block_on_close = False
 
 
 class EventNotifyHandler(BaseHTTPRequestHandler, EventNotifyHandlerBase):
@@ -145,8 +147,11 @@ class EventServerThread(threading.Thread):
         """
         log.debug("Event listener running on %s", self.server.server_address)
         # Listen for events until told to stop
-        while not self.stop_flag.is_set():
-            self.server.handle_request()
+        try:
+            while not self.stop_flag.is_set():
+                self.server.handle_request()
+        finally:
+            self.server.server_close()
 
     def stop(self):
         """Stop the server."""

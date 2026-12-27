@@ -4,11 +4,14 @@ from pathlib import Path
 import ast
 import hashlib
 import os
+import re
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 import zipfile
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -376,14 +379,18 @@ class VendorIsolationTests(unittest.TestCase):
             player._household_id = "Sonos_test"
             registered = []
             ended = []
-            for _ in range(3):
+            servers = []
+            for expired in (False, False, True):
                 subscription = player.avTransport.subscribe(requested_timeout=60, auto_renew=False)
+                servers.append(subscription.event_listener._listener_thread.server)
                 try:
                     subscription.events.get(timeout=0.1)
                     raise AssertionError("no event was sent")
                 except queue.Empty:
                     pass
                 finally:
+                    if expired:
+                        subscription._timestamp = 0.0
                     subscription.unsubscribe(strict=False)
                 ended.append(weakref.ref(subscription))
                 registered.append(atexit._ncallbacks())
@@ -393,6 +400,7 @@ class VendorIsolationTests(unittest.TestCase):
             assert len(set(registered)) == 1, registered
             assert not any(ref() for ref in ended)
             assert not any("Event" in type(thread).__name__ for thread in threading.enumerate())
+            assert [s.socket.fileno() for s in servers] == [-1] * 3, "a listening socket stayed open"
             server.shutdown()
             print("nothing-left")
             '''
@@ -447,16 +455,23 @@ class VendorIsolationTests(unittest.TestCase):
         self.addCleanup(sys.path.remove, str(ROOT / "tools"))
         import build
 
-        stray = PLUGIN / "notes.log"
+        build.build()
         package = build._output_path()
-        before = package.read_bytes() if package.exists() else None
-        stray.write_text("work in progress", encoding="utf-8")
-        try:
-            with self.assertRaisesRegex(RuntimeError, r"do not belong.*notes\.log"):
+        before = package.read_bytes()
+        # Folders named tests are left out of the bundled libraries' own list.
+        for folder in (PLUGIN, PLUGIN / "_vendor", PLUGIN / "_vendor" / "soco"):
+            handle, name = tempfile.mkstemp(prefix="test_stray", suffix=".log", dir=folder)
+            os.close(handle)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "do not belong.*" + re.escape(Path(name).name)):
+                    build.build()
+            finally:
+                os.unlink(name)
+        with patch.object(build, "_verify_archive", side_effect=RuntimeError("bad archive")):
+            with self.assertRaisesRegex(RuntimeError, "bad archive"):
                 build.build()
-        finally:
-            stray.unlink()
-        self.assertEqual(package.read_bytes() if package.exists() else None, before)
+        self.assertEqual(package.read_bytes(), before)
+        self.assertEqual(list(package.parent.glob("*.tmp")), [])
 
     def test_build_is_reproducible_and_excludes_source_vendor_tree(self):
         """Build twice and compare, using the path the build itself reports.
