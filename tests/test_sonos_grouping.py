@@ -15,6 +15,7 @@ class GroupingTests(unittest.TestCase):
         self.canceled = False
         for room in self.rooms:
             Group(room)
+            room.all_zones = self.rooms
             room.join = lambda source, room=room: self.join(room, source)
             room.unjoin = lambda room=room: self.unjoin(room)
         self.controller = backend.Controller(lambda **kw: self.rooms, selected="A")
@@ -82,7 +83,7 @@ class GroupingTests(unittest.TestCase):
             self.join(self.b, source)
             self.canceled = True
         self.b.join = join_then_cancel
-        self.assertIn("Some changes", session.commit())
+        self.assertEqual(session.commit(), module.PARTIAL)
         self.assertEqual(self.calls, [("join", "B")])
 
     def test_failure_explains_partial_state(self):

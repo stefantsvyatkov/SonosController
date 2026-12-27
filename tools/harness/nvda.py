@@ -7,6 +7,7 @@ handling) it is reproduced rather than simplified.
 """
 
 import enum
+import os
 import tempfile
 import types
 
@@ -225,6 +226,8 @@ def build(speech, callafter, clipboard, log):
 
     api.copyToClip = copyToClip
     api.getClipData = lambda: clipboard.get("value", "")
+    # The program a dialog opens over: some process that is not NVDA's.
+    api.getForegroundObject = lambda: types.SimpleNamespace(processID=os.getpid() + 1)
 
     inputCore = types.ModuleType("inputCore")
     inputCore.decide_executeGesture = Decider()

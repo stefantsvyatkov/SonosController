@@ -1,0 +1,244 @@
+"""What must hold when speakers, saved data or the user do the unexpected.
+
+Most of these came from the review of December 2026: two Sonos systems on one
+network, a change of rooms the user interrupts, keys pressed before a refusal
+is heard, and what an alarm keeps when only its time is edited.
+"""
+
+import datetime
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+
+from harness import Session
+from harness.sonos import default_household
+
+SOUND = "x-rincon-cpcontainer:1006206cspotify"
+METADATA = "<DIDL-Lite><item><dc:title>Morning</dc:title></item></DIDL-Lite>"
+
+
+class ReliabilityTest(unittest.TestCase):
+    def layer(self, house=None):
+        self.session = Session(household=house) if house else Session()
+        self.addCleanup(self.session.close)
+        self.house = self.session.household
+        self.session.press("kb:NVDA+shift+control+s")
+        self.session.select_room("Living Room")
+        self.session.speech.drain()
+        return self.session
+
+    def press(self, *keys, **kwargs):
+        return self.session.press(*keys, **kwargs)
+
+
+class TwoHomes(ReliabilityTest):
+    """Speakers left on the S1 app are a system of their own."""
+
+    def setUp(self):
+        house = default_household()
+        for player in house.players:
+            player.home = "S2"
+        house.add("Cabin", "Sonos Play:5").home = "S1"
+        self.layer(house)
+
+    def walk(self, key):
+        first = self.press(key)[-1].split(",")[0]
+        heard = [first]
+        while len(heard) < 10:
+            name = self.press(key)[-1].split(",")[0]
+            if name == first:
+                break
+            heard.append(name)
+        return heard
+
+    def test_every_room_is_still_reached(self):
+        self.assertIn("Cabin", self.walk("kb:rightArrow"))
+
+    def test_only_rooms_of_the_same_home_are_offered(self):
+        for key in ("kb:g", "kb:t"):
+            with self.subTest(key):
+                self.press(key)
+                heard = self.walk("kb:rightArrow")
+                self.assertTrue(any("Kitchen" in text for text in heard), heard)
+                self.assertFalse(any("Cabin" in text for text in heard), heard)
+                self.press("kb:escape")
+
+    def test_an_alarm_cannot_be_given_to_the_other_home(self):
+        rooms = []
+
+        def read(dialog):
+            rooms.extend(dialog.focus_on("Room").choices)
+            return False
+
+        self.session.on_dialog(read)
+        self.press("kb:a", "kb:n")
+        self.assertIn("Kitchen", rooms)
+        self.assertNotIn("Cabin", rooms)
+
+
+class InterruptedRooms(ReliabilityTest):
+    def interrupt(self, call, script):
+        """Press Escape, or leave the layer, while the speaker handles ``call``."""
+        def fault():
+            self.house.faults.pop(call)
+            script(self.session.plugin)
+        self.house.fail(call, fault)
+
+    def test_a_group_left_half_made_is_said_after_escape(self):
+        self.layer()
+        self.press("kb:g", "kb:rightArrow", "kb:space")
+        self.interrupt("join", lambda plugin: plugin.script_back(None))
+        self.assertEqual(self.press("kb:enter"),
+                         ["Sonos", "Grouping canceled. Some rooms may still be grouped."])
+
+    def test_and_after_leaving_the_layer(self):
+        self.layer()
+        self.press("kb:g", "kb:rightArrow", "kb:space")
+        self.interrupt("join", lambda plugin: plugin.script_exit(None))
+        heard = self.press("kb:enter")
+        self.assertCountEqual(heard, ["Canceling... Sonos off.",
+                                      "Grouping canceled. Some rooms may still be grouped."])
+
+    def test_a_canceled_transfer_is_undone_and_said(self):
+        self.layer()
+        before = self.house.topology()
+        volumes = [p.playback.state for p in self.house.players], self.house.find("Kitchen").volume
+        self.press("kb:t")
+        self.interrupt("join", lambda plugin: plugin.script_back(None))
+        self.assertEqual(self.press("kb:enter"), ["Sonos", "Transfer canceled."])
+        self.assertEqual(self.house.topology(), before)
+        self.assertEqual(([p.playback.state for p in self.house.players],
+                          self.house.find("Kitchen").volume), volumes)
+
+    def test_leaving_a_mode_where_nothing_was_begun_cancels_nothing(self):
+        for key in ("kb:g", "kb:t"):
+            with self.subTest(key):
+                self.layer()
+                self.press(key)
+                self.assertEqual(self.press("kb:NVDA+shift+control+s"), ["Sonos off."])
+
+
+class SpeakerSettings(ReliabilityTest):
+    def test_a_value_that_cannot_be_read_back_is_not_said_as_set(self):
+        self.layer()
+        heard = self.press("kb:control+s")[-1]
+        self.assertIn("Bass", heard)
+        before = self.house.find("Living Room").bass
+        self.house.fail("get bass", TimeoutError("no answer"))
+        self.assertEqual(self.press("kb:rightArrow"), ["Could not confirm the new value for Bass."])
+        self.house.faults.clear()
+        self.press("kb:rightArrow")
+        self.assertEqual(self.house.find("Living Room").bass, before + 2)
+
+    def test_a_key_pressed_before_the_refusal_changes_nothing(self):
+        """The settings of the last room stayed in place when another room's would not open."""
+        self.layer()
+        self.press("kb:control+s", "kb:escape", "kb:rightArrow")
+        values = [dict(p._values) for p in self.house.players]
+        self.house.fail("group", TimeoutError("no answer"))
+        for name in ("get_speaker_info", "all_zones", "capability"):
+            self.house.fail(name, TimeoutError("no answer"))
+        self.session.press("kb:control+s", settle=False)
+        self.session.press("kb:rightArrow", settle=False)
+        self.session.settle()
+        self.house.faults.clear()
+        self.assertEqual([dict(p._values) for p in self.house.players], values)
+
+
+class AlarmKeeps(ReliabilityTest):
+    """Editing one thing about an alarm leaves the rest as the Sonos app made it."""
+
+    def setUp(self):
+        self.layer()
+        self.living = self.house.find("Living Room")
+        self.house.alarms.clear()
+
+    def edit(self, change, **alarm):
+        alarm_id = self.house.add_alarm(self.living, **alarm)
+
+        def answer(dialog):
+            change(dialog)
+            return True
+
+        self.session.on_dialog(answer)
+        self.press("kb:a", "kb:enter")
+        return self.house.alarms[alarm_id]
+
+    @staticmethod
+    def later(dialog):
+        dialog.focus_on("Hour")
+        dialog.press("up")
+
+    def test_the_sound_and_its_order_stay(self):
+        # Recognized as a favorite, the alarm used to get the favorite's own
+        # description and lose its playback order.
+        self.house.add_favorite("Morning", SOUND, "object.item.audioItem.musicTrack")
+        saved = self.edit(self.later, start="07:30:00", program_uri=SOUND,
+                          program_metadata=METADATA, play_mode="SHUFFLE")
+        self.assertEqual(saved["start_time"], datetime.time(8, 30))
+        self.assertEqual((saved["program_uri"], saved["program_metadata"], saved["play_mode"]),
+                         (SOUND, METADATA, "SHUFFLE"))
+
+    def test_an_address_with_its_own_description_stays(self):
+        address = "http://radio.example/live.mp3"
+        saved = self.edit(self.later, program_uri=address, program_metadata=METADATA)
+        self.assertEqual((saved["program_uri"], saved["program_metadata"]), (address, METADATA))
+
+    def test_the_seconds_stay_until_the_time_is_changed(self):
+        saved = self.edit(lambda dialog: None, start="07:30:15", duration="00:00:45")
+        self.assertEqual((saved["start_time"], saved["duration"]),
+                         (datetime.time(7, 30, 15), datetime.time(0, 0, 45)))
+        self.house.alarms.clear()
+        self.assertEqual(self.edit(self.later, start="07:30:15")["start_time"], datetime.time(8, 30))
+
+    def test_another_sound_replaces_everything_about_the_old_one(self):
+        def chime(dialog):
+            sound = dialog.focus_on("Sound")
+            while sound.GetStringSelection() != "Sonos chime":
+                dialog.press("down")
+
+        saved = self.edit(chime, program_uri=SOUND, program_metadata=METADATA, play_mode="SHUFFLE")
+        self.assertEqual((saved["program_uri"], saved["program_metadata"], saved["play_mode"]),
+                         (None, "", "NORMAL"))
+
+
+class FavoritesThatFail(ReliabilityTest):
+    def setUp(self):
+        self.layer()
+        library = self.session.plugin.library
+        module = sys.modules[type(library).__module__]
+        self.local = module.url_entry("http://radio.example/live.mp3", "Local Radio")
+        self.sonos = module.sonos_entry("Old Station", "x-sonosapi-stream:gone")
+        library.load()
+
+    def test_one_damaged_favorite_leaves_the_others(self):
+        class Damaged:
+            title = "Broken"
+            item_id = "FV:2/99"
+
+            @property
+            def reference(self):
+                raise LookupError("DIDL metadata without a resource")
+
+        self.house.favorites.insert(0, Damaged())
+        self.assertEqual(self.press("kb:f"), ["Sonos favorites. Test Radio, 1 of 2"])
+
+    def test_local_favorites_open_without_the_sonos_ones(self):
+        self.session.plugin.library.add_favorite(self.local)
+        self.house.fail("get_sonos_favorites", TimeoutError("no answer"))
+        self.assertEqual(self.press("kb:f"), ["Local favorites. Local Radio, 1 of 1"])
+        self.assertEqual(self.press("kb:leftArrow"), ["Could not load Sonos favorites. Try again."])
+        self.house.faults.clear()
+        self.press("kb:leftArrow")
+        self.assertEqual(self.press("kb:leftArrow"), ["Sonos favorites. Test Radio, 1 of 2"])
+
+    def test_shift_f_does_not_call_a_removed_favorite_one(self):
+        self.session.plugin.library.remember(self.sonos)
+        self.press("kb:h")
+        self.assertEqual(self.press("kb:shift+f"), ["This Sonos favorite is no longer available."])
+
+
+if __name__ == "__main__":
+    unittest.main()

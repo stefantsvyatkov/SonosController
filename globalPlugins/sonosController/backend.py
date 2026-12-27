@@ -56,6 +56,16 @@ class Controller:
         return sorted((p for p in group.members if p in self.rooms and p.is_visible),
                       key=lambda p: p.player_name.casefold())
 
+    def household(self):
+        """The rooms of the selected room's own household, out of all that were found.
+
+        Older speakers left on the S1 app are a system of their own: their rooms
+        cannot be grouped with the others, and an alarm saved to one would go to
+        a list where its number belongs to another alarm.
+        """
+        uids = {p.uid for p in self.current().coordinator.all_zones}
+        return [p for p in self.rooms if p.uid in uids]
+
     def label(self, group):
         return ", ".join(p.player_name for p in self.members(group)) or group.coordinator.player_name
 

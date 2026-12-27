@@ -174,7 +174,14 @@ class Session:
             return fakewx.ID_CANCEL
         handler, self._modal_handler = self._modal_handler, None
         result = handler(dialog)
-        return fakewx.ID_OK if result in (None, True, fakewx.ID_OK) else fakewx.ID_CANCEL
+        if result not in (None, True, fakewx.ID_OK):
+            return fakewx.ID_CANCEL
+        button = dialog.FindWindowById(fakewx.ID_OK)
+        if button is not None and dialog.returncode != fakewx.ID_OK:
+            # The dialog's own handler decides: it keeps the dialog open when a
+            # field is wrong, and a test then sees nothing saved.
+            button.fire(fakewx.EVT_BUTTON)
+        return dialog.returncode
 
     def on_dialog(self, handler):
         """Register a one-shot handler for the next modal dialog."""
@@ -224,15 +231,16 @@ class Session:
         return self.speech.drain()
 
     def return_focus(self, ancestor="Desktop list", focus="Recycle Bin not selected 1 of 4",
-                     own=False):
+                     own=False, other=False):
         """Give the focus back to the window behind, as Windows does when a dialog closes.
 
         NVDA handles it as one gainFocus: the foreground event, whose own handler
         stops all speech, the ancestors the focus enters, then the focus; the
         add-on's handler for each runs first.  ``own`` makes it a window of
-        NVDA's own process.  Returns what was spoken.
+        NVDA's own process, ``other`` one of a program that was not in front.
+        Returns what was spoken.
         """
-        obj = types.SimpleNamespace(processID=os.getpid() if own else os.getpid() + 1)
+        obj = types.SimpleNamespace(processID=os.getpid() + (0 if own else 2 if other else 1))
         speech = self.speech_module
         steps = (("foreground", speech.cancelSpeech),
                  ("focusEntered", lambda: speech.speakMessage(ancestor)),

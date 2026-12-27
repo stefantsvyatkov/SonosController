@@ -648,7 +648,8 @@ class Cost(EmulatorTest):
                 handle.write(bytes([0xFF, 0xFB]) + bytes(400))
 
         def choose(dialog):
-            dialog.result = {"path": folder, "recursive": False}
+            dialog.focus_on("Open").key("down")          # Folder
+            dialog.focus_on("Path").SetValue(folder)
             return True
 
         session.on_dialog(choose)

@@ -47,6 +47,9 @@ config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
 #: Seconds after one of the add-on's dialogs closes in which the focus going
 #: back to the window behind it counts as that return; it takes 35 to 100 ms.
 RETURN_WINDOW = 2.0
+#: What changes which rooms play together: once begun, its outcome is said even
+#: to a user who has pressed Escape, since some of it may already have happened.
+ROOM_CHANGES = ("groupCommit", "breakUp", "transferCommit")
 #: Keys that leave a dialog for another window rather than close it.
 SWITCH_WINDOW = re.compile(r"(?:^|[:+])(?:windows\+|alt\+(?:shift\+)?(?:tab|escape)$|control\+escape$)")
 
@@ -89,7 +92,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.stop = threading.Event()
         self.dialogOpen = False
         self.returnUntil = 0.0
+        self.returnProcess = None
         self.hushed = None
+        self.changingRooms = False
         self.localFiles = LocalFiles()
         self.library = Library()
         self.transferCancel = threading.Event()
@@ -142,6 +147,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def _expectReturn(self):
         self.returnUntil = time.monotonic() + RETURN_WINDOW
 
+    def _noReturn(self):
+        """Nothing more is expected of the last dialog, and speech is on again.
+
+        Called wherever the layer ends: ``_hush`` counts on a later event to
+        turn speech back on, which must not depend on an add-on being unloaded.
+        """
+        self.returnUntil = 0.0
+        self._unhush()
+
     def _keyInDialog(self, gesture):
         """A key pressed in one of the add-on's dialogs may close it.
 
@@ -156,8 +170,25 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             self._expectReturn()
 
     def _returning(self, obj):
-        return (self.active and not self.closed and time.monotonic() < self.returnUntil
-                and getattr(obj, "processID", None) != os.getpid())
+        """Whether ``obj`` is on the way back to the program the dialog opened over.
+
+        Another program that takes the focus in the meantime, by the mouse or on
+        its own, is news to the user and is said as usual.
+        """
+        if not self.active or self.closed or time.monotonic() >= self.returnUntil:
+            return False
+        process = getattr(obj, "processID", None)
+        if process == os.getpid():
+            return False
+        return self.hushed is not None or self.returnProcess in (None, process)
+
+    def _noteReturn(self):
+        """Remember the program in front before a dialog opens over it."""
+        import api
+        process = getattr(api.getForegroundObject(), "processID", None)
+        # One dialog straight after another: the program behind both is the first one's.
+        if process != os.getpid():
+            self.returnProcess = process
 
     def _hush(self):
         if self.hushed is None:
@@ -226,6 +257,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         settings = None
         menu = None
         while not self.stop.is_set():
+            self.changingRooms = False
             item = self.tasks.get()
             if item is None:
                 return
@@ -237,6 +269,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 continue
             canceled = self._canceled(generation)
             message = None
+            self.changingRooms = action in ROOM_CHANGES
             try:
                 if controller is None:
                     soco, _ifaddr = vendors.load()
@@ -312,6 +345,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                             message = menu.rename(*payload)
                         elif action == "menuAddFavorite":
                             entry = menu.current()
+                            if entry and entry["kind"] == "sonos":
+                                # Says so when it is no longer one.
+                                find_favorite(menu.player, entry["uri"])
                             message = self._addFavorite(entry) if entry else menu.describe()
                         else:
                             continue
@@ -361,6 +397,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     message = self._playEntry(controller, urlPlayer, url_entry(url, "".join(payload[2:])),
                                               canceled, generation)
                 elif action in ("settingsStart", "playbackSettingsStart"):
+                    # An arrow pressed before a refusal is heard must not reach
+                    # the room these settings were last opened for.
+                    settings = None
                     settings = (PlaybackSettings(controller) if action == "playbackSettingsStart"
                                 else Settings(controller))
                     opening = (_("Settings. {setting}. Some settings are unavailable.")
@@ -452,6 +491,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     message = _("The speaker did not answer. Try again.") if silent else _("Command failed. Try again.")
             if isinstance(message, dict) and "copy" in message:
                 wx.CallAfter(self._copyTrack, generation, message["copy"])
+            elif message and self.changingRooms and canceled():
+                wx.CallAfter(self._sayOutcome, message)
             elif message:
                 wx.CallAfter(self._announce, generation, message)
 
@@ -534,6 +575,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if message and not self.closed and self.active and generation == self.generation:
             self._say(message)
 
+    def _sayOutcome(self, message):
+        """What became of a change to the rooms the user interrupted, wherever they are now."""
+        if not self.closed:
+            self._say(message)
+
     def _submit(self, action):
         if not self.active or self.closed:
             return
@@ -599,7 +645,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self._say(_("Sonos"))
 
     def script_exit(self, gesture):
-        wasRoomMode = self.mode in ROOM_MODES
+        changingRooms = self.changingRooms
+        self._noReturn()
         self.transferCancel.set()
         self.mode = None
         self.active = False
@@ -607,7 +654,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self._drain()
         self._unbind()
         wx.CallAfter(self._say,
-                     _("Canceling... Sonos off.") if wasRoomMode else _("Sonos off."))
+                     _("Canceling... Sonos off.") if changingRooms else _("Sonos off."))
 
     # -- main layer commands ---------------------------------------------
 
@@ -726,6 +773,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if self.closed or not self.active or self.dialogOpen or generation != self.generation:
             return
         import gui
+        self._noteReturn()
         self.dialogOpen = True
         self._unbind()
         gui.mainFrame.prePopup()
@@ -922,6 +970,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.closed = True
         self.active = False
         self.generation += 1
+        self._noReturn()
         self.stop.set()
         self.transferCancel.set()
         self.downloadCancel.set()

@@ -160,7 +160,6 @@ def local_files_round_trips():
     def choose(dialog):
         dialog.focus_on("Open").key("down")          # Folder
         dialog.focus_on("Path").SetValue(folder)
-        dialog.result = {"path": folder, "recursive": False}
         return True
 
     session.on_dialog(choose)

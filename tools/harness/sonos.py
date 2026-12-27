@@ -393,6 +393,8 @@ class SimPlayer:
         self.port = port
         self.uid = uid or f"RINCON_{abs(hash(name)) % 10**12:012d}"
         self.is_visible = visible
+        #: Speakers of another Sonos system on the same network have another home.
+        self.home = "home"
         #: False while the speaker does not answer: asleep, or out of range.
         self.online = True
         #: True when its events never reach this computer (a firewall).
@@ -522,7 +524,7 @@ class SimPlayer:
     @property
     def all_zones(self):
         self._call("all_zones")
-        return list(self.household.players)
+        return [p for p in self.household.players if p.home == self.home]
 
     def _room(self):
         """This speaker and the ones bonded to it, which always move together."""

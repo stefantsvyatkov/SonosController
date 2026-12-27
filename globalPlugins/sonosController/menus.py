@@ -1,6 +1,7 @@
 """Worker-side favorites, sleep timer, and alarm workflows."""
 
 import copy
+import logging
 import queue
 from datetime import time
 
@@ -10,6 +11,8 @@ from .media import spoken
 from .playback import select_and_play, selected_uri, source_identity
 from .util import valid_url
 from . import vendors
+
+log = logging.getLogger(__name__)
 
 __all__ = ["valid_url", "favorites", "Favorites", "History", "SleepTimer", "AlarmMenu",
            "parse_alarm", "alarm_mode_supported", "play_favorite", "find_favorite",
@@ -25,7 +28,10 @@ def playable_favorite(item):
             kind.startswith("object.item.audioitem") or
             kind.startswith("object.container.album") or
             kind.startswith("object.container.playlistcontainer")))
-    except (AttributeError, IndexError, ValueError):
+    except Exception:
+        # SoCo raises an error of its own for a favorite whose description is
+        # missing or broken: that one is left out, and the others stay.
+        log.debug("A Sonos favorite could not be read", exc_info=True)
         return False
 
 
@@ -188,7 +194,16 @@ class Favorites(EntryList):
         self.player = controller.current().coordinator
         self.library = library
         library.load()
-        self.sonos = favorites(self.player)
+        self.sonos = []
+        #: The Sonos favorites could not be read; the Local ones need no speaker.
+        self.unread = False
+        try:
+            self.sonos = favorites(self.player)
+        except Exception:
+            if not library.favorites:
+                raise
+            log.debug("Sonos favorites could not be read", exc_info=True)
+            self.unread = True
         if not self.sonos and not library.favorites:
             raise RuntimeError(_("No favorites."))
         self.section = self.SONOS if self.sonos else self.LOCAL
@@ -205,7 +220,9 @@ class Favorites(EntryList):
 
     def empty(self):
         if self.section == self.SONOS:
-            return _("No Sonos favorites. Add them in the Sonos app.")
+            if self.unread:
+                return _("Could not load Sonos favorites. Try again.")
+            return _("No Sonos favorites.")
         return _("No local favorites. Shift+F adds what is playing.")
 
     def heading(self):
@@ -216,6 +233,12 @@ class Favorites(EntryList):
 
     def switch(self):
         self.section = self.LOCAL if self.section == self.SONOS else self.SONOS
+        if self.section == self.SONOS and self.unread:
+            try:
+                self.sonos = favorites(self.player)
+                self.unread = False
+            except Exception:
+                log.debug("Sonos favorites could not be read", exc_info=True)
         return self.heading()
 
     def name(self, entry):
@@ -410,7 +433,7 @@ def save_alarm(alarm):
     except Exception as error:
         # 801: the room already has an alarm at that time with that repeat.
         if str(getattr(error, "error_code", "")) == "801":
-            raise RuntimeError(_("This room already has an alarm at that time.")) from error
+            raise RuntimeError(_("This room already has an alarm with the same time and repeat settings.")) from error
         raise
 
 
@@ -473,7 +496,7 @@ class AlarmMenu:
 
     def editor(self, new=False):
         alarm = None if new else self.current()
-        rooms = list(self.controller.rooms)
+        rooms = self.controller.household()
         if alarm is not None and alarm.zone is None:
             raise RuntimeError(_("Alarm room unavailable."))
         try:
@@ -489,8 +512,6 @@ class AlarmMenu:
         Alarm = vendors.soco_submodule("alarms").Alarm
         data, context = payload
         values = parse_alarm(data)
-        if not alarm_mode_supported(context, data["source"]):
-            values["play_mode"] = "NORMAL"
         room = context["rooms"][data["room"]]
         old = context["alarm"]
         # Work on a copy so a failed save cannot leave the registry holding

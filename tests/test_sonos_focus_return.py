@@ -7,6 +7,7 @@ ms in (the library scenario's log of 11 November 2026). The owner's poll of
 Escape or No says where the user is back.
 """
 
+import os
 import sys
 import types
 import unittest
@@ -76,6 +77,20 @@ class FocusReturn(LibraryTest):
         self.session.plugin.returnUntil = 0.0
         self.assertEqual(self.session.return_focus(), WINDOW)
 
+    def test_another_program_coming_in_front_is_said(self):
+        self.rename()
+        self.assertEqual(self.session.return_focus(other=True), WINDOW)
+
+    def test_leaving_the_layer_while_speech_is_held_brings_it_back(self):
+        for leave in (lambda plugin: plugin.script_exit(None), lambda plugin: plugin.terminate()):
+            self.setUp()
+            self.rename()
+            obj = types.SimpleNamespace(processID=os.getpid() + 1)
+            self.session.plugin.event_foreground(obj, lambda: None)
+            self.assertEqual(self.mode(), self.session.speech_module.SpeechMode.off)
+            leave(self.session.plugin)
+            self.assertEqual(self.mode(), self.session.speech_module.SpeechMode.talk)
+
     def test_nvda_own_windows_are_said(self):
         self.rename()
         self.assertEqual(self.session.return_focus(own=True), WINDOW)
@@ -103,7 +118,7 @@ class FocusReturn(LibraryTest):
     def test_speech_comes_back_without_a_focus_event(self):
         self.rename()
         canceled = []
-        obj = types.SimpleNamespace(processID=-1)
+        obj = types.SimpleNamespace(processID=os.getpid() + 1)
         self.session.plugin.event_foreground(obj, lambda: canceled.append(True))
         self.session.settle()
         self.assertEqual(self.mode(), self.session.speech_module.SpeechMode.talk)

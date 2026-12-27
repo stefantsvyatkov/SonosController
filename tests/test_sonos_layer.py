@@ -42,6 +42,7 @@ class LayerTests(unittest.TestCase):
             "inputCore": SimpleNamespace(
                 decide_executeGesture=SimpleNamespace(register=lambda fn: None, unregister=lambda fn: None),
                 normalizeGestureIdentifier=lambda key: key.lower()),
+            "api": SimpleNamespace(getForegroundObject=lambda: None),
             "ui": SimpleNamespace(message=self.messages.append),
             "wx": SimpleNamespace(CallAfter=lambda function, *args: function(*args)),
             "logHandler": SimpleNamespace(log=SimpleNamespace(exception=lambda *a, **k: None, debug=lambda *a, **k: None)),

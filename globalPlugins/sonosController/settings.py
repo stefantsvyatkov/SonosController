@@ -14,7 +14,6 @@ class Option:
     high: int = 1
     gate: str = "common"
     kind: str = "number"
-    step: int = 1
 
 
 OPTIONS = (
@@ -85,7 +84,6 @@ class Settings:
         self.items = []
         self.values = {}
         self.models = {}
-        self.skipped = []
         self.unavailable = []
         for room in controller.members(controller.current()):
             try:
@@ -102,11 +100,8 @@ class Settings:
                     continue
                 try:
                     value = self.read(room, option)
-                    if value is None:
-                        self.skipped.append((room.uid, option.key, "unsupported or not configured"))
-                        continue
-                    if not option.low <= value <= option.high:
-                        self.skipped.append((room.uid, option.key, "value outside known range"))
+                    # None: not offered, or not set up in this room.
+                    if value is None or not option.low <= value <= option.high:
                         continue
                 except Exception as error:
                     unsupported = (isinstance(error, AttributeError)
@@ -116,7 +111,6 @@ class Settings:
                         self.unavailable.append((room.uid, option.key))
                         logging.getLogger(__name__).warning(
                             "Setting read failed: %s %s", model, option.key, exc_info=True)
-                    self.skipped.append((room.uid, option.key, type(error).__name__))
                     continue
                 self.items.append((room, option))
                 self.values[(room.uid, option.key)] = value
@@ -137,8 +131,7 @@ class Settings:
         gates = {"common": True, "soundbar": soundbar, "ultra": ultra,
                  "legacySoundbar": soundbar and not ultra, "surround": surround,
                  "sub": capability(room, "has_subwoofer"),
-                 "amp": model.lower().endswith("sonos amp"),
-                 "coordinator": capability(room, "is_coordinator"), "fixed": False}
+                 "amp": model.lower().endswith("sonos amp"), "fixed": False}
         if any(name in model.lower() for name in ("port", "connect", "zp80", "zp90")):
             gates["fixed"] = capability(room, "supports_fixed_volume")
         return gates
@@ -155,7 +148,11 @@ class Settings:
 
     def value(self):
         room, option = self.items[self.index]
-        return self.values.get((room.uid, option.key))
+        key = (room.uid, option.key)
+        if key not in self.values:
+            # The last change could not be confirmed, so what it left is read again.
+            self.values[key] = self.read(room, option)
+        return self.values[key]
 
     def describe(self, context=None):
         """Describe the current setting.
@@ -198,7 +195,7 @@ class Settings:
         current = self.value()
         if current is None:
             raise RuntimeError(_("This setting is no longer available. Reopen settings."))
-        value = max(option.low, min(option.high, current + delta * option.step))
+        value = max(option.low, min(option.high, current + delta))
         if value == current:
             return self.describe(context=False)
         if option.kind == "balance":
@@ -206,11 +203,12 @@ class Settings:
         else:
             setattr(room, option.key,
                     bool(value) if option.kind in ("switch", "surroundMode") else value)
-        # Trust the write, but re-read once so a rejected change is not announced
-        # as if it had been applied.
+        # Read back, so a change the speaker ignored is not announced as made.
         try:
             confirmed = self.read(room, option)
-        except Exception:
-            confirmed = value
+        except Exception as error:
+            self.values.pop((room.uid, option.key), None)
+            raise RuntimeError(_("Could not confirm the new value for {setting}.").format(
+                setting=option.label)) from error
         self.values[(room.uid, option.key)] = value if confirmed is None else confirmed
         return self.describe(context=False)

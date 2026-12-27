@@ -238,7 +238,7 @@ class SonosFavorites(LibraryTest):
         self.session.responder.message_answer = self.session.wx.YES
         self.assertEqual(self.press("kb:delete"), "Removed. Jazz Playlist, 1 of 1")
         self.assertEqual(self.titles(), ["Jazz Playlist"])
-        self.assertEqual(self.press("kb:delete"), "Removed. No Sonos favorites. Add them in the Sonos app.")
+        self.assertEqual(self.press("kb:delete"), "Removed. No Sonos favorites.")
 
     def test_a_favorite_removed_in_the_sonos_app_meanwhile_is_said(self):
         self.press("kb:f")

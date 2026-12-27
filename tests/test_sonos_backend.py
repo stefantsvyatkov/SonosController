@@ -12,6 +12,7 @@ class Player:
         self.uid, self.player_name, self.is_visible = uid, name, visible
         self.volume, self.mute = 25, False
         self.state = "PLAYING"
+        self.all_zones = [self]
         self.calls = []
         self.actions = "Play,Pause,Stop,Next,Previous"
         self.avTransport = SimpleNamespace(GetCurrentTransportActions=lambda args: {"Actions": self.actions})

@@ -14,6 +14,7 @@ class TransferTests(unittest.TestCase):
         self.target.state = "PAUSED_PLAYBACK"
         self.source.volume = 31
         self.target.volume = 13
+        self.source.all_zones = self.target.all_zones = [self.source, self.target]
         Group(self.source)
         Group(self.target)
         self.controller = backend.Controller(lambda **kw: [self.source, self.target])
@@ -26,6 +27,7 @@ class TransferTests(unittest.TestCase):
             self.calls.append("source unjoin")
             Group(self.source)
             Group(self.target)
+            self.target.state = "PLAYING"
         def target_unjoin():
             self.calls.append("target unjoin")
             Group(self.source)
@@ -82,6 +84,59 @@ class TransferTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "could not be confirmed"):
             transfer.commit()
         self.assertEqual(self.calls, ["join", "target unjoin"])
+
+    def test_a_late_answer_is_checked_instead_of_undone(self):
+        """A room can take longer to answer than to do what it was asked."""
+        for name in ("join", "source unjoin"):
+            self.setUp()
+            room = self.target if name == "join" else self.source
+            method = "join" if name == "join" else "unjoin"
+            operation = getattr(room, method)
+
+            def late(*args, operation=operation):
+                operation(*args)
+                raise TimeoutError("no answer")
+
+            setattr(room, method, late)
+            with self.subTest(name):
+                self.assertIn("transferred", self.transfer().commit())
+                self.assertEqual(self.calls, ["join", "source unjoin"])
+                self.assertEqual(self.target.volume, 31)
+
+    def test_a_source_that_stopped_changes_nothing(self):
+        transfer = self.transfer()
+        self.source.state = "STOPPED"
+        with self.assertRaisesRegex(RuntimeError, "not playing"):
+            transfer.commit()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.target.volume, 13)
+
+    def test_music_that_moved_keeps_its_volume(self):
+        """The error came after the move: the target's old volume would be a jump."""
+        transfer = self.transfer()
+        unjoin = self.source.unjoin
+        def moved_then_refused():
+            unjoin()
+            raise ValueError("bad answer")
+        self.source.unjoin = moved_then_refused
+        with self.assertRaisesRegex(RuntimeError, "could not be confirmed"):
+            transfer.commit()
+        self.assertEqual(self.calls, ["join", "source unjoin"])
+        self.assertEqual(self.target.volume, 31)
+
+    def test_a_cancel_once_the_music_is_moving_comes_too_late(self):
+        transfer = self.transfer()
+        unjoin = self.source.unjoin
+        def cancel_while_moving():
+            self.canceled = True
+            unjoin()
+        self.source.unjoin = cancel_while_moving
+        self.assertIn("transferred", transfer.commit())
+
+    def test_a_room_of_another_home_is_not_offered(self):
+        self.source.all_zones = [self.source]
+        with self.assertRaisesRegex(RuntimeError, "No available"):
+            self.transfer()
 
     def test_no_free_destination(self):
         self.target.state = "PLAYING"

@@ -6,7 +6,7 @@ from .i18n import _
 from .util import PLAYING
 
 # Spoken whenever a cancellation lands between two speaker requests.
-PARTIAL = _("Canceled. Some changes may remain.")
+PARTIAL = _("Grouping canceled. Some rooms may still be grouped.")
 
 
 def member_ids(group):
@@ -51,6 +51,10 @@ def change(canceled, operation, player, condition, poll=refresh):
     return wait_for(canceled, player, condition, poll)
 
 
+def never():
+    return False
+
+
 def break_up(controller, canceled):
     """Leave the playing room of the selected group on its own; the others stop."""
     source = controller.current().coordinator
@@ -63,7 +67,7 @@ def break_up(controller, canceled):
     try:
         for room in others:
             if canceled():
-                return PARTIAL
+                return PARTIAL if changed else ""
             changed = True
             if not change(canceled, room.unjoin, source,
                           lambda: room.uid not in member_ids(source.group)):
@@ -85,7 +89,7 @@ class Grouping:
         self.source = controller.current().coordinator
         if self.source.get_current_transport_info()["current_transport_state"] not in PLAYING:
             raise RuntimeError(_("Select a room that is playing."))
-        self.rooms = list(controller.rooms)
+        self.rooms = controller.household()
         self.refresh(self.source)
         self.original = self.member_ids(self.source.group)
         if not self.original.issubset({p.uid for p in self.rooms}):
@@ -133,7 +137,7 @@ class Grouping:
             for room in self.rooms:
                 if room.uid in self.selected - self.original:
                     if self.canceled():
-                        return PARTIAL
+                        return PARTIAL if changed else _("Grouping canceled.")
                     changed = True
                     if not self.change(lambda: room.join(self.source), self.source,
                                        lambda: room.uid in self.member_ids(self.source.group)):
@@ -143,7 +147,7 @@ class Grouping:
             removed.sort(key=lambda p: p.uid == self.source.uid)
             for room in removed:
                 if self.canceled():
-                    return PARTIAL
+                    return PARTIAL if changed else _("Grouping canceled.")
                 changed = True
                 retained = next(p for p in self.rooms if p.uid in self.selected)
                 if not self.change(room.unjoin, retained,

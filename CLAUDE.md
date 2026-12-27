@@ -33,7 +33,9 @@ ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.t
 `tools/build.py` takes the version from `manifest.ini`, so that file is the one place a release number lives. The
 version is the date of the build, year.month.day with the month and day in two digits (2026.12.04); every build of
 one day has that day's name and replaces the earlier one (the owner's rule of 2 December 2026, for every app). The
-build is deterministic and refuses a package that carries an executable or native extension.
+build is deterministic and refuses a package that carries an executable or native extension. It takes only the files
+its patterns name plus `_vendor`, stops at any other file in those folders, and replaces the day's earlier package only
+once the new one has passed its checks.
 
 For development, the junction `%APPDATA%\nvda\addons\sonosController` points at this project root and its name
 matches `manifest.ini`. Restart NVDA after updating the checkout, and do not install a second copy alongside it.
@@ -82,7 +84,14 @@ These came from use with a screen reader. Do not change them without asking.
   (`speech.cancelSpeech` and `speak` do nothing then), only for windows outside NVDA's process, and for
   `RETURN_WINDOW` after a key pressed in the dialog or after its close: in real NVDA the return was once handled
   before ShowModal gave control back (Escape in the rename dialog). A key that switches windows (Alt+Tab, the
-  Windows key, Control+Escape) ends that wait. Braille still follows the focus.
+  Windows key, Control+Escape) ends that wait. Braille still follows the focus. Only the program that was in front when
+  the dialog opened is a return: another one that comes in front is said. Leaving the layer or unloading the add-on
+  turns speech back on at once.
+- Escape while rooms are being grouped, ungrouped or moved still says how it ended, wherever the user is by then:
+  some rooms may already have changed. "Canceling..." is said only when such a change was under way.
+- Editing an alarm changes only what was edited. The dialog names the sound it recognizes, but unless another one is
+  chosen the alarm keeps its URI, metadata and play mode; the seconds of its time and duration stay until those are
+  changed.
 
 ## Dependencies
 
@@ -96,6 +105,7 @@ python -m pip install -r requirements-sonos.txt --target build/vendor-src
 That staging area is only needed to re-pin a dependency. `python tools/vendorize.py` regenerates the private
 `_vendor` tree from it and `python tools/vendorize.py --check` audits it. The generated tree lives in the add-on's
 private module namespace, so it never uses or replaces another add-on's top-level SoCo, Requests, urllib3 or ifaddr.
+It refuses a staging area whose versions differ from the pinned ones or that lacks a license file.
 It replaces SoCo's two lxml uses with standard-library XML, so the package ships no native extensions, and its XML
 diagnostics do not need `xml.dom`, which frozen NVDA lacks (`tools/check_soco_logging.py`).
 
@@ -107,6 +117,10 @@ in `tests/test_vendor_isolation.py` guard it now:
 
 - One drives the vendored SoCo over HTTP against a local stand-in speaker with `xml.dom` missing.
 - One checks every unguarded standard-library import against an installed NVDA's `library.zip`.
+
+Three more patches there keep the only worker thread from waiting for good and let ended work go, each with a test:
+`get_speaker_info` (which `play_from_queue` calls too) gets the configured timeout, an ended event subscription is no
+longer registered for exit, and the request that stops the event listener has a timeout.
 
 ## FFmpeg
 
@@ -147,8 +161,14 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   reported as unread rather than failing the whole group.
 - Ultra soundbars (Arc Ultra, Beam Ultra; SoCo's `is_ultra_soundbar`) get the speech-enhancement switch; the
   others the older dialog mode. A volume change a fixed-output Port or Connect refuses is named as fixed volume.
-- Transfer and grouping reuse the rooms found on entry. Grouping waits for fresh topology after each change before
-  confirming; commands are not repeated blindly, and partial changes are reported.
+- Transfer and grouping reuse the rooms found on entry. Both wait for fresh topology after each change before
+  confirming; commands are not repeated blindly, and partial changes are reported. A transfer is carried through once
+  the source starts to leave, and the target's old volume comes back only if the music did not move.
+- Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
+  alarm's room offer only the selected room's own household (`Controller.household`).
+- The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
+  name or password is refused.
+- A changed setting is read back; if it cannot be, the new value is not said and the next key reads it again.
 - Requests run in a bounded background queue. Pending commands are discarded when the layer turns off; a request
   already sent cannot be recalled.
 - Volume is an integer 0-100; speakers truncate fractions. The add-on is disabled in secure mode.
@@ -181,7 +201,8 @@ Play), each now covered by a unit test:
 `library.py` keeps both lists in `sonosController-library.json` in NVDA's configuration folder
 (`NVDAState.WritePaths.configDir`), beside the downloaded FFmpeg, so they survive updates and follow a portable
 copy. It is written to a temporary file and moved into place; a file that cannot be read is renamed `.json.bad`
-rather than overwritten, and entries that do not validate are skipped. Entries are plain dicts of three kinds:
+rather than overwritten (a second one gets its own number), and entries that do not validate are skipped. A change the
+user makes is kept only once it is on the disk; what played stays in memory and is written with the next change. Entries are plain dicts of three kinds:
 `url`, `files` (path and `recursive`) and `sonos` (a Sonos favorite's URI, history only, looked up again in the
 household when replayed).
 
@@ -236,7 +257,7 @@ simulated network and the `wx.CallAfter` queue are idle, so assertions do not ra
 
 Modal dialogs are driven from the test through `session.on_dialog(callback)`; the dialog's `read()` gives the title
 and every visible control in tab order, `focus_on()` and `press()` use real Win32 key semantics per control, and the
-callback returns True for the default button or False to cancel. `wx.MessageBox`, `wx.TextEntryDialog` and file
+callback returns True to press the default button, whose handler then decides, or False to cancel. `wx.MessageBox`, `wx.TextEntryDialog` and file
 pickers are answered through `session.responder`.
 
 Every operation that would cross the network goes through `Household.call`, so round trips can be counted
@@ -248,7 +269,7 @@ model name whether it is a soundbar or an Ultra soundbar, and from its bonded sp
 a subwoofer: `house.home_theater(...)`, `house.stereo_pair(...)` and `house.multi_zone(...)` (an Amp Multi: one
 address, a port per room) build them, with the bonded speakers invisible. Reading a setting a model lacks raises
 `AttributeError`, or the UPnP error the model gives (a Port asked about touch controls). `player.online = False`
-makes one speaker time out and only that one. A speaker keeps what its queue or stream was filled from, as a real
+makes one speaker time out and only that one, and `player.home` puts a speaker in another Sonos system. A speaker keeps what its queue or stream was filled from, as a real
 one does, and reports it in the first event of `avTransport.subscribe()`; `player.events_blocked = True` keeps the
 events out, as a firewall would. `house.favorites_limit` makes adding a favorite refuse, and `sonos.didl(title)` is
 the metadata another controller sends with a stream. `product_household()` has one of every kind, and

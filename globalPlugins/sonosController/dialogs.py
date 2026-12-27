@@ -122,6 +122,8 @@ class AlarmDialog(wx.Dialog):
                     break
             if sourceId == 0 and valid_url(alarm.program_uri):
                 sourceId = 2
+        #: What is chosen on opening, which only names the alarm's own sound.
+        self.openedSource = sourceId if alarm else None
         source.SetSelection(self.sourceIds.index(sourceId))
 
         grid.add("url", _("Audio URL"), lambda: wx.TextCtrl(
@@ -160,6 +162,24 @@ class AlarmDialog(wx.Dialog):
     def source_id(self):
         return self.sourceIds[self.controls["source"].GetSelection()]
 
+    def sound_changed(self):
+        """Whether the user chose another sound than the alarm already has.
+
+        The Sonos app keeps more about a sound than this dialog shows, so it is
+        saved again only when it is really another one.
+        """
+        if self.source_id() == 0:
+            return False
+        if self.source_id() != self.openedSource:
+            return True
+        return self.source_id() == 2 and self.controls["url"].GetValue().strip() != self.context["alarm"].program_uri
+
+    def clock(self, hours, minutes, old):
+        """The time in two of the fields, with the seconds it had if neither was changed."""
+        hour, minute = (int(self.controls[key].GetStringSelection()) for key in (hours, minutes))
+        seconds = old.second if old is not None and (old.hour, old.minute) == (hour, minute) else 0
+        return f"{hour:02}:{minute:02}:{seconds:02}"
+
     def updateFields(self, event=None):
         custom_duration = self.controls["durationMode"].GetSelection() == 1
         wanted = {
@@ -180,16 +200,20 @@ class AlarmDialog(wx.Dialog):
         recurrence = self.RECURRENCES[c["recurrence"].GetSelection()]
         if recurrence == "CUSTOM":
             recurrence = "ON_" + "".join(str(i) for i in range(7) if c["days"].IsChecked(i))
-        supported = alarm_mode_supported(self.context, self.source_id())
+        alarm = self.context["alarm"]
+        changed = alarm is None or self.sound_changed()
+        if alarm_mode_supported(self.context, self.source_id()):
+            play_mode = self.PLAY_MODES[c["play_mode"].GetSelection()]
+        else:
+            play_mode = "NORMAL" if changed else alarm.play_mode
         data = dict(
-            time=f"{c['timeHour'].GetStringSelection()}:{c['timeMinute'].GetStringSelection()}",
+            time=self.clock("timeHour", "timeMinute", alarm.start_time if alarm else None),
             room=c["room"].GetSelection(), recurrence=recurrence,
             volume=c["volume"].GetValue(), enabled=c["enabled"].GetValue(),
-            linked=c["linked"].GetValue(), source=self.source_id(), url=c["url"].GetValue(),
-            duration=(f"{c['durationHour'].GetStringSelection()}:"
-                      f"{c['durationMinute'].GetStringSelection()}"
+            linked=c["linked"].GetValue(), source=self.source_id() if changed else 0, url=c["url"].GetValue(),
+            duration=(self.clock("durationHour", "durationMinute", alarm.duration if alarm else None)
                       if c["durationMode"].GetSelection() else ""),
-            play_mode=self.PLAY_MODES[c["play_mode"].GetSelection()] if supported else "NORMAL")
+            play_mode=play_mode)
         try:
             if recurrence == "ON_":
                 raise ValueError(_("Select at least one day."))

@@ -219,7 +219,7 @@ class AlarmTests(unittest.TestCase):
             raise Duplicate()
 
         self.alarm.save = refuse
-        with self.assertRaisesRegex(RuntimeError, "already has an alarm at that time"):
+        with self.assertRaisesRegex(RuntimeError, "already has an alarm with the same time"):
             self.menu.toggle()
         self.assertTrue(self.alarm.enabled)
 
