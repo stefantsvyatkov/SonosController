@@ -271,18 +271,19 @@ def in_the_center(run, title, handle):
     user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(screen), 0)
     off = [((window.left + window.right) - (screen.left + screen.right)) // 2,
            ((window.top + window.bottom) - (screen.top + screen.bottom)) // 2]
-    # Windows centers its own message boxes on the whole screen, the taskbar with it.
-    run.check(f"the {title} window is in the center of the screen", max(map(abs, off)) <= 30, f"off by {off}")
+    # A question is Windows' own message box, which Windows puts 8 to the left and about 30 above.
+    run.check(f"the {title} window is in the center of the screen", max(map(abs, off)) <= 40, f"off by {off}")
 
 
-def open_dialog(run, combo, title, pattern, name):
+def open_dialog(run, combo, title, pattern, name, center=True):
     """Press the key that opens a dialog, then make sure it has the keyboard."""
     run.mark = len(run.log.speech())
     press(combo)
     handle = raise_window(title)
     if handle is None:
         return run.check(name, False, f"no window titled {title!r} appeared")
-    in_the_center(run, title, handle)
+    if center:
+        in_the_center(run, title, handle)
     return run.hear(pattern, name, timeout=6)
 
 
@@ -622,7 +623,8 @@ def scenario_media(run):
             quiet_return(run, "what plays is not cut, and the window behind not said")
     if open_dialog(run, "control+f", "Play local audio on Living Room", r"Open", "Control+F opens again"):
         tab_to(run, r"Browse", "Tab reaches Browse")
-        open_dialog(run, "enter", "Choose audio file", r"File name", "Browse opens Windows' own dialog")
+        # Windows opens it where it was last, in every program alike.
+        open_dialog(run, "enter", "Choose audio file", r"File name", "Browse opens Windows' own dialog", center=False)
         press("escape")
         time.sleep(1)
         run.press_and_hear("escape", r"^Sonos$", "Escape leaves the dialog")

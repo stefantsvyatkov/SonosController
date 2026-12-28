@@ -85,7 +85,9 @@ These came from use with a screen reader. Do not change them without asking.
   2026). Any other key that is not the layer's still turns it off and goes through.
 - Space in F and H plays the selected entry, like Enter (the same poll).
 - Every window of the add-on opens in the center of the screen (the owner, 28 December 2026): `CenterOnScreen`, never
-  `CenterOnParent`, since the parent is NVDA's hidden window near the corner. The sandbox measures each one.
+  `CenterOnParent`, since the parent is NVDA's hidden window near the corner. The sandbox measures each one. Windows
+  places two kinds itself: a question about 30 pixels above the middle, and the file and folder pickers where they were
+  last.
 - Speaker settings do not offer the fixed line output of a Port or Connect (the same poll): switched on by accident it
   can send an amplifier to full volume, and the Sonos app has it. A refused volume change is still named.
 - When one of the add-on's dialogs closes in the layer, the add-on says its result and NVDA nothing of the window
