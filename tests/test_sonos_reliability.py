@@ -177,6 +177,39 @@ class HeldKeys(ReliabilityTest):
         self.assertEqual(room._values["volume"], start + 6)
 
 
+class Centered(ReliabilityTest):
+    """Every dialog opens in the middle of the screen; NVDA's hidden window, its parent, is near the corner."""
+
+    def test_the_alarm_dialog_also_after_it_grew(self):
+        self.layer()
+        centered = []
+
+        def look(dialog):
+            centered.append(dialog.centered)
+            dialog.centered = False
+            repeat = dialog.controls["recurrence"]
+            repeat.SetSelection(4)
+            dialog.updateFields()
+            centered.append(dialog.centered)
+            return False
+
+        self.session.on_dialog(look)
+        self.press("kb:a", "kb:n")
+        self.assertEqual(centered, [True, True])
+
+    def test_the_local_files_dialog(self):
+        self.layer()
+        centered = []
+        self.session.on_dialog(lambda dialog: centered.append(dialog.centered))
+        self.press("kb:control+f")
+        self.assertEqual(centered, [True])
+
+    def test_the_download_dialog(self):
+        self.layer()
+        from globalPlugins.sonosController.dialogs import DownloadDialog
+        self.assertTrue(DownloadDialog(None, lambda: None).centered)
+
+
 class MenuKeysElsewhere(ReliabilityTest):
     """Enter, Delete, F2 and N where they have nothing to do (the owner's poll, 28 December 2026)."""
 

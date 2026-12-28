@@ -576,6 +576,7 @@ class Dialog(Window):
         self.focus = None
         self.title = title
         self.returncode = ID_CANCEL
+        self.centered = False
         super().__init__(parent, label=title, **kwargs)
 
     def register(self, window):
@@ -605,11 +606,9 @@ class Dialog(Window):
     def Layout(self):
         pass
 
-    def CenterOnParent(self, direction=0):
-        pass
-
-    def Center(self, direction=0):
-        pass
+    def CenterOnScreen(self, direction=0):
+        # No CenterOnParent: the parent is NVDA's hidden window near the corner.
+        self.centered = True
 
     def EndModal(self, code):
         self.returncode = code

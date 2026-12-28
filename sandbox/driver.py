@@ -219,6 +219,7 @@ OWN_TOGGLE = "control+shift+f9"
 
 SW_RESTORE = 9
 SPI_SETFOREGROUNDLOCKTIMEOUT = 0x2001
+SPI_GETWORKAREA = 0x0030
 
 
 def let_dialogs_come_forward():
@@ -263,12 +264,25 @@ def raise_window(title, timeout=5):
     return None
 
 
+def in_the_center(run, title, handle):
+    """The dialog is in the middle of the screen, not in the corner with NVDA's hidden window."""
+    window, screen = wintypes.RECT(), wintypes.RECT()
+    user32.GetWindowRect(handle, ctypes.byref(window))
+    user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(screen), 0)
+    off = [((window.left + window.right) - (screen.left + screen.right)) // 2,
+           ((window.top + window.bottom) - (screen.top + screen.bottom)) // 2]
+    # Windows centers its own message boxes on the whole screen, the taskbar with it.
+    run.check(f"the {title} window is in the center of the screen", max(map(abs, off)) <= 30, f"off by {off}")
+
+
 def open_dialog(run, combo, title, pattern, name):
     """Press the key that opens a dialog, then make sure it has the keyboard."""
     run.mark = len(run.log.speech())
     press(combo)
-    if raise_window(title) is None:
+    handle = raise_window(title)
+    if handle is None:
         return run.check(name, False, f"no window titled {title!r} appeared")
+    in_the_center(run, title, handle)
     return run.hear(pattern, name, timeout=6)
 
 
@@ -606,6 +620,12 @@ def scenario_media(run):
         if open_dialog(run, "enter", "Local audio", r"Replace the current queue", "the question comes again"):
             run.press_and_hear("y", r"^Playing Alarm01$", "Yes plays the file")
             quiet_return(run, "what plays is not cut, and the window behind not said")
+    if open_dialog(run, "control+f", "Play local audio on Living Room", r"Open", "Control+F opens again"):
+        tab_to(run, r"Browse", "Tab reaches Browse")
+        open_dialog(run, "enter", "Choose audio file", r"File name", "Browse opens Windows' own dialog")
+        press("escape")
+        time.sleep(1)
+        run.press_and_hear("escape", r"^Sonos$", "Escape leaves the dialog")
     if play_file(run, r"C:\Windows\Media\Alarm02.wav"):
         run.press_and_hear("enter", r"^Playing Alarm02$", "the add-on's own queue is replaced without a question")
     run.press_and_hear("shift+f", r"^Added Alarm02 to Local favorites\.$", "Shift+F knows the file")

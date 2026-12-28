@@ -1,4 +1,8 @@
-"""Native accessible editors with explicit field ordering and value mappings."""
+"""Native accessible editors with explicit field ordering and value mappings.
+
+Every dialog is centered on the screen, not on its parent: that is NVDA's hidden
+window, a small one near the corner, and the dialogs opened there with it.
+"""
 
 import threading
 
@@ -160,7 +164,8 @@ class AlarmDialog(wx.Dialog):
         self.Bind(wx.EVT_BUTTON, self.onSave, id=wx.ID_OK)
         self.updateFields()
         self.SetMinSize((520, self.GetSize().height))
-        self.CenterOnParent()
+        self.Fit()  # The smallest size counts only from the next fitting on.
+        self.CenterOnScreen()
         self.controls["timeHour"].SetFocus()
 
     def source_id(self):
@@ -193,11 +198,13 @@ class AlarmDialog(wx.Dialog):
             "durationHour": custom_duration,
             "durationMinute": custom_duration,
         }
-        for key, visible in wanted.items():
-            self.grid.show(key, visible)
+        changed = [key for key, visible in wanted.items() if self.grid.show(key, visible)]
         self.panel.Layout()
         self.Fit()
         self.Layout()
+        if changed:
+            # It is another size now, and could reach below a small screen.
+            self.CenterOnScreen()
 
     def onSave(self, event):
         c = self.controls
@@ -255,7 +262,7 @@ class DownloadDialog(wx.Dialog):
         layout.Add(self.gauge, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 15)
         layout.Add(self.CreateButtonSizer(wx.CANCEL), 0, wx.ALL | wx.ALIGN_RIGHT, 10)
         self.SetSizerAndFit(layout)
-        self.CenterOnParent()
+        self.CenterOnScreen()
 
     @staticmethod
     def progress(done):
@@ -330,7 +337,8 @@ class LocalFilesDialog(wx.Dialog):
         self.FindWindowById(wx.ID_OK).SetLabel(_("Play"))
         self.SetSizerAndFit(outer)
         self.SetMinSize((460, self.GetSize().height))
-        self.CenterOnParent()
+        self.Fit()
+        self.CenterOnScreen()
         self.Bind(wx.EVT_BUTTON, self.onPlay, id=wx.ID_OK)
         self.kind.SetFocus()
 
