@@ -38,6 +38,7 @@ class FakeProcess:
     def __init__(self, output=b"\xff\xfb" * 8192):
         self.stdout = BytesIO(output)
         self.returncode = None
+        self.exit_code = 0
         self.terminated = False
         self.killed = False
         self._handle = 1
@@ -54,6 +55,8 @@ class FakeProcess:
         self.returncode = -1
 
     def wait(self, timeout=None):
+        if self.returncode is None:
+            self.returncode = self.exit_code
         return self.returncode
 
 
@@ -121,9 +124,10 @@ class RelayTests(unittest.TestCase):
             self.assertTrue(response.read(4))
         self.assertTrue(session.requested.is_set())
         deadline = time.monotonic() + 1
-        while not self.processes[0].terminated and time.monotonic() < deadline:
+        # It ended by itself, or it was ended: nothing is left running either way.
+        while not self.processes[0].stdout.closed and time.monotonic() < deadline:
             time.sleep(0.01)
-        self.assertTrue(self.processes[0].terminated)
+        self.assertIsNotNone(self.processes[0].poll())
         with self.assertRaises(HTTPError) as error:
             urlopen(session.url + "?url=http://other", timeout=2)
         self.assertEqual(error.exception.code, 404)
@@ -156,6 +160,18 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 502)
         error.exception.close()
         self.assertTrue(session.failed.wait(1))
+
+    def test_a_short_file_sent_whole_is_not_a_failure(self):
+        # On a real speaker one minute of Opus was converted and sent before the speaker said it
+        # played, and the add-on said "Local conversion could not start." over the music.
+        for exit_code in (0, 1):
+            process = FakeProcess(b"\xff\xfb" * 8192)
+            process.exit_code = exit_code
+            self.manager.popen = lambda *_args, _process=process, **_kwargs: _process
+            session = self.manager.start(Player(), self.source, "transcode_mp3")
+            with urlopen(session.url, timeout=2) as response:
+                self.assertEqual(len(response.read()), 16384)
+            self.assertEqual(session.failed.wait(0.3), exit_code != 0)
 
     def test_close_is_idempotent_and_closes_job(self):
         session = self.manager.start(Player(), self.source, "transcode_mp3")

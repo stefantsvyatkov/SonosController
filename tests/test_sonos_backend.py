@@ -15,7 +15,8 @@ class Player:
         self.all_zones = [self]
         self.calls = []
         self.actions = "Play,Pause,Stop,Next,Previous"
-        self.avTransport = SimpleNamespace(GetCurrentTransportActions=lambda args: {"Actions": self.actions})
+        self.avTransport = SimpleNamespace(GetCurrentTransportActions=lambda args: {"Actions": self.actions},
+                                           GetMediaInfo=lambda args: {})
 
     def get_current_transport_info(self):
         return {"current_transport_state": self.state}

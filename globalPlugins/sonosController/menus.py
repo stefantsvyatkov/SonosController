@@ -459,6 +459,9 @@ class AlarmMenu:
         self.player = controller.current().coordinator
         self.store = Alarms()
         self.index = 0
+        #: Deleted here. The list is read from one speaker and the alarm deleted on
+        #: its own, and the first may still have it for a moment.
+        self.deleted = set()
         self.reload()
 
     def reload(self):
@@ -473,7 +476,8 @@ class AlarmMenu:
             self.store.last_uid = None
             self.store.last_id = 0
             self._update()
-        self.items = sorted(list(self.store), key=lambda a: (a.start_time, str(a.alarm_id)))
+        self.items = sorted((a for a in self.store if a.alarm_id not in self.deleted),
+                            key=lambda a: (a.start_time, str(a.alarm_id)))
         self.index = min(self.index, len(self.items))
 
     def _update(self):
@@ -558,5 +562,6 @@ class AlarmMenu:
         if alarm is None:
             raise RuntimeError(_("Alarm is no longer available."))
         alarm.remove()
+        self.deleted.add(alarm_id)
         self.reload()
         return _("Alarm deleted. {entry}").format(entry=self.describe())

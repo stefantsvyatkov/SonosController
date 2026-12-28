@@ -157,6 +157,11 @@ One stream is converted at a time for the whole home (the owner, 27 December 202
 when the speaker closes its connection, as it does when it plays something else, or when the add-on unloads. The
 add-on does not guess which room has it.
 
+Space stops a converted stream and never pauses it, though the speaker offers Pause: Play after a pause made the speaker
+ask for the rest of the stream, which has none, and it went silent after the add-on had said "Play" (the owner's
+speakers, 28 December 2026). After Stop it plays. A short file is converted and sent whole before the speaker reports that
+it plays; the end of FFmpeg's output counts as a failure only when FFmpeg says so.
+
 The pinned release is the one TikTok Live Reader installs, so a machine with both add-ons fetches one archive.
 `tests/test_ffmpeg.py` serves a stand-in archive from a local HTTP server, so no test touches the network; it covers
 a good download, a tampered one, cancellation, and that neither failure leaves a half-written FFmpeg behind.
@@ -230,6 +235,9 @@ Play), each now covered by a unit test:
 - A Move 2 just switched on reports battery level 0 from `UNKNOWN_powerSource`: read as unread, not as empty.
 - Sonos refuses a second alarm with the same room, time and repeat with error 801; it is said in words. The alarm
   list says the repeat in the dialog's words, not `ON_135`. S with a timer running opens on what is left of it.
+- The alarm list is read from one speaker, and an alarm is deleted on its own. The first may list it a moment longer, so
+  what was deleted here stays out of the open list (28 December 2026; it was said as still there right after "Alarm
+  deleted").
 - One file played with Control+F is named ("Playing 01-silence"), not counted ("Playing 1 files."). F2 keeps a
   name to 160 characters, like a station's name.
 - The scripts and the fuzzer that found these live outside the repository; they drive `Session(network="real")`

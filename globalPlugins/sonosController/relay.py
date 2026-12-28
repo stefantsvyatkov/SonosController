@@ -290,7 +290,9 @@ class RelayServer:
                     while chunk and session.active:
                         self.wfile.write(chunk)
                         chunk = process.stdout.read(32768)
-                    if session.active and not chunk:
+                    # A short file is converted and sent whole before the speaker says it plays:
+                    # its end is no failure, unless FFmpeg says so.
+                    if session.active and not chunk and process.wait(timeout=PROCESS_STOP_SECONDS) != 0:
                         session.failed.set()
                 except (BrokenPipeError, ConnectionError, OSError, ValueError):
                     pass

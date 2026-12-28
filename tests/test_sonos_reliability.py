@@ -404,6 +404,49 @@ class SpeakerSettings(ReliabilityTest):
         self.assertEqual([dict(p._values) for p in self.house.players], values)
 
 
+class ConvertedStation(ReliabilityTest):
+    """On a real speaker Play after Pause of a stream converted here ended in silence."""
+
+    def test_space_stops_it_and_pauses_files(self):
+        self.layer()
+        playback = self.house.find("Living Room").coordinator().playback
+        for uri, said, state in (
+                ("http://192.0.2.9:9000/sonosController/token/radio.mp3", "Stopped", "STOPPED"),
+                ("http://192.0.2.9:9000/song.mp3", "Pause", "PAUSED_PLAYBACK"),
+                ("x-rincon-queue:RINCON_1#0", "Pause", "PAUSED_PLAYBACK")):
+            with self.subTest(uri=uri):
+                playback.uri, playback.state, playback.actions = uri, "PLAYING", ["Play", "Stop", "Pause"]
+                self.assertEqual(self.press("kb:space"), [said])
+                self.assertEqual(playback.state, state)
+                self.assertEqual(self.press("kb:space"), ["Play"])
+
+
+class AlarmDeleted(ReliabilityTest):
+    """A deleted alarm is gone, also while another speaker still lists it."""
+
+    def test_a_speaker_that_still_lists_the_alarm(self):
+        self.layer()
+        self.house.alarms.clear()
+        for start in ("07:00:00", "08:00:00"):
+            self.house.add_alarm(self.house.find("Kitchen"), start=start)
+        self.assertIn("07:00", self.press("kb:a")[-1])
+        store = self.session.alarms_module.Alarms
+        real, late = store.update, dict(self.house.alarms)
+
+        def stale(alarms, zone=None):
+            now, self.house.alarms = self.house.alarms, late
+            try:
+                real(alarms, zone)
+            finally:
+                self.house.alarms = now
+
+        store.update = stale
+        self.addCleanup(setattr, store, "update", real)
+        self.session.responder.message_answer = self.session.wx.YES
+        self.assertRegex(self.press("kb:delete")[-1], r"^Alarm deleted\. 08:00")
+        self.assertRegex(self.press("kb:delete")[-1], r"^Alarm deleted\. New alarm")
+
+
 class AlarmKeeps(ReliabilityTest):
     """Editing one thing about an alarm leaves the rest as the Sonos app made it."""
 

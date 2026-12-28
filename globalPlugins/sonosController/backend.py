@@ -4,6 +4,7 @@ import time
 
 from .i18n import _
 from .media import describe, seconds, spoken
+from .serving import served_here
 from .util import PAGE_STEP, PLAYING, timestamp, transient
 
 #: How much each volume key changes the group volume.
@@ -207,7 +208,7 @@ class Controller:
             # where saying "Play" again would leave it starting.
             state = player.get_current_transport_info()["current_transport_state"]
             if state in PLAYING:
-                if "Pause" not in actions:
+                if "Pause" not in actions or self.converted(player):
                     if "Stop" not in actions:
                         return _("Pause and stop unavailable.")
                     self.confirm(player, player.stop, ("STOPPED",))
@@ -255,6 +256,15 @@ class Controller:
             time.sleep(0.5)
             if player.get_current_transport_info()["current_transport_state"] not in wanted:
                 raise
+
+    @staticmethod
+    def converted(player):
+        """Whether ``player`` plays a stream FFmpeg converts here, not files in its queue.
+
+        The speaker offers Pause for one, but Play after it asks for the rest of
+        the stream, gets it from its start and gives up.  After Stop it plays.
+        """
+        return served_here(player.avTransport.GetMediaInfo([("InstanceID", 0)]).get("CurrentURI", ""))
 
     def fixed_rooms(self, group):
         names = []
