@@ -465,20 +465,29 @@ class AlarmMenu:
         self.reload()
 
     def reload(self):
+        # The registry is a process-wide singleton, and it takes a new list only
+        # when its number is higher.  Another Sonos system counts its own, so the
+        # alarms of the first one would stay, and Space and Delete reach them.
+        if self.store.last_uid not in {zone.uid for zone in self.player.all_zones}:
+            self._forget()
         try:
             self._update()
         except Exception:
-            # The registry is a process-wide singleton, so a stale alarm-list
-            # version from an earlier network survives a failure and would keep
-            # rejecting the list.  Forget it once and read again.  The public
-            # setter parses the value it is given, so clear the fields directly.
-            self.store._last_alarm_list_version = None
-            self.store.last_uid = None
-            self.store.last_id = 0
+            # A stale number from an earlier network would keep rejecting the
+            # list.  Forget it once and read again.
+            self._forget()
             self._update()
         self.items = sorted((a for a in self.store if a.alarm_id not in self.deleted),
                             key=lambda a: (a.start_time, str(a.alarm_id)))
         self.index = min(self.index, len(self.items))
+
+    def _forget(self):
+        # The public setter parses the value it is given, so clear the fields directly.
+        self.store._last_alarm_list_version = None
+        self.store.last_uid = None
+        self.store.last_id = 0
+        self.store.alarms = {}
+        self.store.alarms_skipped = {}
 
     def _update(self):
         self.store.update(self.player)
@@ -553,7 +562,7 @@ class AlarmMenu:
             values.update(program_uri=None, program_metadata="")
         alarm.update(**values)
         save_alarm(alarm)
-        self.reload()
+        # Not read again: the list closes now, and it is saved whatever a read would say.
         return _("Alarm saved.")
 
     def delete(self, alarm_id):
@@ -562,6 +571,13 @@ class AlarmMenu:
         if alarm is None:
             raise RuntimeError(_("Alarm is no longer available."))
         alarm.remove()
+        # Gone from here at once, whether or not the list can be read again: it has
+        # no number any more, and Space on it would create it anew.
         self.deleted.add(alarm_id)
-        self.reload()
+        self.items = [a for a in self.items if a is not alarm]
+        self.index = min(self.index, len(self.items))
+        try:
+            self.reload()
+        except Exception:
+            log.debug("Alarms could not be read again", exc_info=True)
         return _("Alarm deleted. {entry}").format(entry=self.describe())

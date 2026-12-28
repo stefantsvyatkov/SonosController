@@ -56,8 +56,9 @@ ROOM_CHANGES = ("groupCommit", "breakUp", "transferCommit")
 SWITCH_WINDOW = ({"alt", "tab"}, {"alt", "shift", "tab"}, {"alt", "escape"}, {"alt", "shift", "escape"},
                  {"control", "escape"})
 #: Steps of a value.  A key held down repeats faster than a speaker answers, and
-#: the steps left waiting went on raising the volume after it was let go, so one
-#: of each waits at most.
+#: the steps left waiting went on raising the volume after it was let go, so a
+#: step waits only once.  After another command it counts again: it is for
+#: another room or setting.
 STEPS = ("up", "down", "pageUp", "pageDown",
          "settingsLeft", "settingsRight", "settingsPageUp", "settingsPageDown")
 
@@ -655,7 +656,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
     def _waiting(self, action):
         with self.tasks.mutex:
-            return (self.generation, action) in self.tasks.queue
+            return bool(self.tasks.queue) and self.tasks.queue[-1] == (self.generation, action)
 
     def _drain(self):
         while True:

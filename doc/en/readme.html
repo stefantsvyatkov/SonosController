@@ -62,7 +62,7 @@ li {
 <li>Up Arrow and Down Arrow - Increase or decrease the volume by 1%.</li>
 <li>Page Up and Page Down - Increase or decrease the volume by 5%.</li>
 <li>M - Mute or unmute the selected room or group.</li>
-<li>Space - Play or pause. Radio streams that cannot be paused are stopped instead.</li>
+<li>Space - Play or pause. Streams converted with FFmpeg and sources that do not support pausing are stopped instead.</li>
 <li>Control+Right Arrow and Control+Left Arrow - Skip to the next or previous track.</li>
 <li>Control+Shift+Right Arrow and Control+Shift+Left Arrow - Seek 10 seconds forward or backward.</li>
 <li>P - Announce what is playing. Press twice quickly to copy the track title and artist to the clipboard, when available.</li>
@@ -84,7 +84,9 @@ li {
 <li>Escape - Close the current menu or, if no menu is open, turn off the layer.</li>
 </ul>
 
-<p>The layer stays on until you turn it off. Press NVDA+Shift+Control+S again to turn it off from any menu. A key that has no function in the layer also turns it off and performs its usual action. Enter, Delete, F2, and N are used only in menus and do nothing elsewhere in the layer. In a dialog, the keys work as usual.</p>
+<p>Press NVDA+Shift+Control+S again to turn off the layer, even when a menu is open. Pressing a key that is not assigned to Sonos also turns off the layer and performs the usual action of that key.</p>
+
+<p>Enter, Delete, F2, and N are reserved for menus. When they have no function, they do nothing and the layer stays on. In a dialog, the keys work as usual.</p>
 
 <p>Some commands depend on what is playing. For example, you may be unable to skip tracks or seek within a radio stream. The add-on announces when a command is unavailable.</p>
 
@@ -149,7 +151,7 @@ li {
 
 <ul>
 <li>Left Arrow and Right Arrow - Select the destination.</li>
-<li>Space or Enter - Transfer playback. The destination room takes the volume of the original room and becomes the selected room.</li>
+<li>Space or Enter - Transfer playback and select the destination room. The destination room takes the volume of the original room unless either room uses fixed line output.</li>
 <li>Up Arrow, Down Arrow, Page Up, and Page Down - Adjust the volume of the original room before transferring playback.</li>
 </ul>
 
@@ -227,7 +229,7 @@ li {
 
 <p>Playing a file or folder replaces the Sonos queue in the selected room or group. The add-on asks for confirmation unless the queue is empty or contains only files supplied by the add-on. No is the default.</p>
 
-<p>For local files and streams converted with FFmpeg, keep NVDA running and your computer awake. You can turn off the Sonos command layer without stopping playback.</p>
+<p>For local files and streams converted with FFmpeg, keep NVDA running and your computer awake. You can turn off the Sonos command layer without stopping playback. After restarting NVDA, start playback again from your history or favorites, or use U or Control+F.</p>
 
 <h2>Supported speakers</h2>
 
@@ -235,7 +237,7 @@ li {
 
 <ul>
 <li>Speakers - Era 100, Era 300, Era 100 Pro, Five, One, One SL, and IKEA SYMFONISK speakers.</li>
-<li>Portable speakers - Move 2, Move, Roam 2, Roam, and Roam SL.</li>
+<li>Portable speakers - Play, Move 2, Move, Roam 2, Roam, and Roam SL.</li>
 <li>Soundbars - Arc Ultra, Beam Ultra, Arc, Beam, and Ray.</li>
 <li>Subwoofers - Sub 4, Sub Mini, and Sub, when paired with other speakers in a room.</li>
 <li>Components - Amp, Amp Multi, Port, and Connect.</li>
@@ -245,8 +247,8 @@ li {
 <h2>Notes</h2>
 
 <ul>
-<li>The add-on remembers the last selected room. If that room is unavailable, it selects the first available room or group.</li>
-<li>If the selected room stops responding, the add-on tells you and your command has no effect. Use Left Arrow or Right Arrow to select another room.</li>
+<li>When you turn on the layer, the add-on selects the last room you used. If that room is unavailable, it selects the first available room or group.</li>
+<li>If the selected room becomes unavailable while the layer is on, the add-on tells you and does not send your command to another room. Use Left Arrow or Right Arrow to select another room.</li>
 <li>A stereo pair is treated as one room. The same applies to a soundbar with surround speakers or a subwoofer.</li>
 <li>If a speaker is asleep or disconnected, it may be missing from the list. Once it is available, turn the layer off and on again. You can also do this after adding a speaker.</li>
 <li>If you have separate Sonos systems on the same network, you can control rooms in either system. Grouping, transfers, and alarm room selection are limited to rooms in the same system.</li>

@@ -51,13 +51,15 @@ def audio_files(path, recursive=False, canceled=lambda: False):
     elif os.path.isdir(path):
         files = []
         for directory, dirs, names in os.walk(path, followlinks=False):
-            # A whole disk or a slow network takes minutes to walk.
+            # A whole disk, or one folder on a slow network, takes minutes to walk.
             if canceled():
                 return []
             dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(directory, d))) if recursive else []
             for name in names:
+                if canceled():
+                    return []
                 candidate = os.path.join(directory, name)
-                if not os.path.islink(candidate) and os.path.splitext(name)[1].lower() in MIME:
+                if os.path.splitext(name)[1].lower() in MIME and not os.path.islink(candidate):
                     if len(files) >= MAX_FILES:
                         raise RuntimeError(
                             _("Select a folder containing no more than {count} audio files.").format(
@@ -65,7 +67,9 @@ def audio_files(path, recursive=False, canceled=lambda: False):
                     files.append(candidate)
     else:
         raise RuntimeError(_("File or folder not found."))
-    files = [f for f in files if os.path.splitext(f)[1].lower() in MIME and os.path.getsize(f) > 0]
+    files = [f for f in files if not canceled() and os.path.splitext(f)[1].lower() in MIME and os.path.getsize(f) > 0]
+    if canceled():
+        return []
     if not files:
         raise RuntimeError(_("No supported audio files found."))
     def order(filename):

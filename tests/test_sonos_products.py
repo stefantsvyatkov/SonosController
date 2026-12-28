@@ -158,6 +158,12 @@ class Rooms(unittest.TestCase):
         self.transfer("Hi-Fi", "Study")
         self.assertEqual(self.house.find("Study")._values["volume"], 25)
 
+    def test_an_output_that_does_not_say_whether_it_is_fixed_is_taken_for_one(self):
+        # The question timed out, the volume then read 100, and the other room got it.
+        self.house.fail("get fixed_volume", TimeoutError("no answer"))
+        self.transfer("Hi-Fi", "Study")
+        self.assertEqual(self.house.find("Study")._values["volume"], 25)
+
     def test_a_transfer_to_a_fixed_output_goes_through(self):
         self.transfer("Kitchen", "Hi-Fi")
         self.assertEqual(self.house.find("Hi-Fi")._values["volume"], 100)

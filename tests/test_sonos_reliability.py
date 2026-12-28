@@ -79,6 +79,21 @@ class TwoHomes(ReliabilityTest):
         self.assertIn("Kitchen", rooms)
         self.assertNotIn("Cabin", rooms)
 
+    def test_each_home_shows_its_own_alarms(self):
+        # The first home's list has the higher number, and the second one's was taken for an old copy of it.
+        for hour in (6, 7, 8):
+            self.house.add_alarm(self.house.find("Living Room"), start=f"0{hour}:00:00")
+        cabin = self.house.add_alarm(self.house.find("Cabin"), start="09:15:00")
+        self.press("kb:a", "kb:escape")
+        self.session.select_room("Cabin")
+        self.assertRegex(self.press("kb:a")[-1], r"^Alarms\. 09:15, Cabin, on")
+        self.press("kb:space")
+        self.assertFalse(self.house.alarms[cabin]["enabled"])
+        self.assertTrue(all(a["enabled"] for i, a in self.house.alarms.items() if i != cabin))
+        self.press("kb:escape")
+        self.session.select_room("Living Room")
+        self.assertIn("Living Room", self.press("kb:a")[-1])
+
     def test_an_open_alarm_list_stays_with_its_home(self):
         """Its home drops off the network, so the selected room becomes one of the other home."""
         self.press("kb:a")
@@ -168,6 +183,16 @@ class HeldKeys(ReliabilityTest):
         released = room._values["bass"]
         self.session.settle()
         self.assertLessEqual(released - room._values["bass"], 2)
+
+    def test_the_same_key_counts_again_after_another_command(self):
+        self.layer()
+        self.house.latency = 0.05
+        rooms = {p.player_name: p._values["volume"] for p in self.house.players}
+        for key in ("kb:p", "kb:upArrow", "kb:rightArrow", "kb:upArrow"):
+            self.press(key, settle=False)
+        self.session.settle()
+        raised = [p.player_name for p in self.house.players if p._values["volume"] == rooms[p.player_name] + 1]
+        self.assertEqual(len(raised), 2, raised)
 
     def test_separate_presses_all_count(self):
         self.layer()
@@ -421,6 +446,17 @@ class ConvertedStation(ReliabilityTest):
                 self.assertEqual(self.press("kb:space"), ["Play"])
 
 
+    def test_space_stops_it_once_for_a_group(self):
+        self.layer()
+        living, kitchen = self.house.find("Living Room"), self.house.find("Kitchen")
+        kitchen.join(living)
+        living.playback.uri = "http://192.0.2.9:9000/sonosController/token/radio.mp3"
+        living.playback.state, living.playback.actions = "PLAYING", ["Play", "Stop", "Pause"]
+        self.house.reset_calls()
+        self.assertEqual(self.press("kb:space"), ["Stopped"])
+        self.assertEqual((self.house.calls.count("Stop"), self.house.calls.count("Pause")), (1, 0))
+
+
 class AlarmDeleted(ReliabilityTest):
     """A deleted alarm is gone, also while another speaker still lists it."""
 
@@ -445,6 +481,34 @@ class AlarmDeleted(ReliabilityTest):
         self.session.responder.message_answer = self.session.wx.YES
         self.assertRegex(self.press("kb:delete")[-1], r"^Alarm deleted\. 08:00")
         self.assertRegex(self.press("kb:delete")[-1], r"^Alarm deleted\. New alarm")
+
+
+class AlarmListUnread(ReliabilityTest):
+    """The change is made, and only the list cannot be read again after it."""
+
+    def setUp(self):
+        self.layer()
+        self.house.alarms.clear()
+        self.living = self.house.find("Living Room")
+        self.ids = [self.house.add_alarm(self.living, start=start) for start in ("07:00:00", "08:00:00")]
+        self.press("kb:a")
+        self.house.fail("ListAlarms", TimeoutError("no answer"))
+
+    def test_a_deleted_alarm_cannot_come_back(self):
+        self.session.responder.message_answer = self.session.wx.YES
+        self.assertRegex(self.press("kb:delete")[-1], r"^Alarm deleted\. 08:00")
+        # Space once made the deleted alarm anew: SoCo had taken its number away.
+        self.assertRegex(self.press("kb:space")[-1], r"^08:00, Living Room, off")
+        self.assertEqual(list(self.house.alarms), self.ids[1:])
+
+    def test_a_saved_alarm_is_said_to_be_saved(self):
+        def later(dialog):
+            dialog.controls["timeHour"].SetSelection(9)
+            return True
+
+        self.session.on_dialog(later)
+        self.assertEqual(self.press("kb:enter")[-1], "Alarm saved.")
+        self.assertEqual(str(self.house.alarms[self.ids[0]]["start_time"]), "09:00:00")
 
 
 class AlarmKeeps(ReliabilityTest):

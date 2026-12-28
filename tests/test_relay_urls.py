@@ -95,6 +95,29 @@ class RelayUrlTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "source changed"):
                 relay_urls.play_url(Player(), source.url, find_relay=find_relay)
 
+    def test_source_change_during_a_conversion_ends_the_attempts(self):
+        source = urls.AudioSource("http://example.com/live.mp3", "radio", "audio/mpeg", "Radio")
+        modes, stopped = [], []
+
+        class Relay:
+            def start(self, player, source, mode, clients):
+                modes.append(mode)
+                requested = types.SimpleNamespace(is_set=lambda: True)
+                return types.SimpleNamespace(url="http://192.0.2.9:9000/sonosController/token/radio.mp3",
+                                             content_type="audio/mpeg", requested=requested,
+                                             failed=types.SimpleNamespace(is_set=lambda: False))
+
+            def stop(self, session):
+                stopped.append(session)
+
+        with patch.object(relay_urls, "resolve_audio", return_value=source), \
+                patch.object(relay_urls, "_direct", side_effect=RuntimeError("The speaker rejected the stream.")), \
+                patch.object(relay_urls, "_confirmed_start", side_effect=urls.SourceChanged("Playback source changed.")):
+            with self.assertRaisesRegex(RuntimeError, "source changed"):
+                relay_urls.play_url(Player(), source.url, find_relay=Relay)
+        self.assertEqual(modes, ["remux_mp3"])
+        self.assertEqual(len(stopped), 1)
+
     def test_a_refusal_without_ffmpeg_is_described(self):
         source = urls.AudioSource("http://example.com/live.ogg", "radio", "application/ogg", "Radio")
         for code, problem in (("714", "The speaker rejected the audio format."),

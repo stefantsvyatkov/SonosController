@@ -151,6 +151,7 @@ class AlarmTests(unittest.TestCase):
         Group(self.room)
         self.alarm = FakeAlarm(self.room)
         class Store:
+            last_uid = None
             def update(store, player): pass
             def update_skipped(store, player): pass
             def __iter__(store): return iter([self.alarm])

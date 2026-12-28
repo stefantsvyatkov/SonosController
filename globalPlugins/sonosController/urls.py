@@ -321,6 +321,10 @@ def metadata(source, uri):
     return ET.tostring(root, encoding="unicode")
 
 
+class SourceChanged(RuntimeError):
+    """Somebody else gave the speaker something to play: there is nothing more to try."""
+
+
 def _confirmed_start(player, uri, meta, canceled, progress, abort=None):
     def matches():
         return source_identity(player.get_current_media_info().get("uri", "")) == source_identity(uri)
@@ -354,7 +358,7 @@ def _confirmed_start(player, uri, meta, canceled, progress, abort=None):
         try:
             state = player.get_current_transport_info()
             if not matches():
-                raise RuntimeError(_("Playback source changed."))
+                raise SourceChanged(_("Playback source changed."))
             status = state.get("current_transport_status", "OK")
             current = state.get("current_transport_state")
             if status not in ("", "OK", None):

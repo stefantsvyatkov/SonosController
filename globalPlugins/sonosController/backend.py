@@ -266,15 +266,16 @@ class Controller:
         """
         return served_here(player.avTransport.GetMediaInfo([("InstanceID", 0)]).get("CurrentURI", ""))
 
+    @staticmethod
+    def fixed(room):
+        """Whether ``room`` is at fixed output; None when it did not answer."""
+        try:
+            return bool(room.fixed_volume)
+        except Exception as error:
+            return None if transient(error) else False
+
     def fixed_rooms(self, group):
-        names = []
-        for room in self.members(group):
-            try:
-                if room.fixed_volume:
-                    names.append(room.player_name)
-            except Exception:
-                continue
-        return names
+        return [room.player_name for room in self.members(group) if self.fixed(room)]
 
     @staticmethod
     def transport_actions(player):

@@ -235,6 +235,13 @@ class LocalFileTests(unittest.TestCase):
         self.assertEqual(audio_files(self.root, True, canceled), [])
         self.assertEqual(len(asked), 3)
 
+    def test_one_large_folder_can_be_left_too(self):
+        for number in range(5):
+            (self.root / f"{number}.mp3").write_bytes(b"audio")
+        asked = iter([False, False, False, True])
+        with patch.object(localfiles.os.path, "getsize", side_effect=AssertionError("the walk went on")):
+            self.assertEqual(audio_files(self.root, False, lambda: next(asked)), [])
+
     def test_http_get_head_ranges_and_scope(self):
         server = AudioServer("127.0.0.1")
         self.addCleanup(server.close)

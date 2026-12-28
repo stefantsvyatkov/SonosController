@@ -126,7 +126,8 @@ class Household:
         self.favorite_ids = itertools.count(1)
         #: How many favorites the household takes before it refuses with 805.
         self.favorites_limit = 70
-        self.alarm_list_version = 0
+        #: The number of each home's list of alarms, higher with every change.
+        self.alarm_lists = {}
         self.faults = {}
 
     # -- accounting ------------------------------------------------------
@@ -235,8 +236,11 @@ class Household:
             "program_uri": program_uri, "program_metadata": program_metadata,
             "play_mode": play_mode, "include_linked_zones": include_linked_zones,
         }
-        self.alarm_list_version += 1
+        self.alarms_changed(player)
         return alarm_id
+
+    def alarms_changed(self, player):
+        self.alarm_lists[player.home] = self.alarm_lists.get(player.home, 0) + 1
 
 
 def _clock(text):
@@ -538,7 +542,6 @@ class SimPlayer:
         coordinator = other.coordinator()._coordinator
         for player in self._room():
             player._coordinator = coordinator
-        self.household.alarm_list_version += 0
 
     def unjoin(self):
         self._call("unjoin")
@@ -793,16 +796,19 @@ def build_alarms_module(household, resolve):
                 self._alarm_id = str(next(household.alarm_ids))
             record["alarm_id"] = self._alarm_id
             household.alarms[self._alarm_id] = record
-            household.alarm_list_version += 1
+            household.alarms_changed(self.zone)
             return self._alarm_id
 
         def remove(self):
             household.call("DestroyAlarm")
             household.alarms.pop(self._alarm_id, None)
-            household.alarm_list_version += 1
+            Alarms().alarms.pop(self._alarm_id, None)
+            household.alarms_changed(self.zone)
             self._alarm_id = None
 
     class Alarms:
+        """Like SoCo's: one for the process, and a list is read only when its number is higher."""
+
         _instance = None
 
         def __new__(cls):
@@ -810,7 +816,9 @@ def build_alarms_module(household, resolve):
                 cls._instance = super().__new__(cls)
                 cls._instance.alarms = {}
                 cls._instance.alarms_skipped = {}
-                cls._instance.last_alarm_list_version = None
+                cls._instance._last_alarm_list_version = None
+                cls._instance.last_uid = None
+                cls._instance.last_id = 0
             return cls._instance
 
         def __iter__(self):
@@ -818,10 +826,19 @@ def build_alarms_module(household, resolve):
 
         def update(self, zone=None):
             household.call("ListAlarms")
+            home = [p.uid for p in household.players if p.home == zone.home]
+            number = household.alarm_lists.get(zone.home, 0)
+            if self._last_alarm_list_version:
+                if number <= self.last_id:
+                    return
+            self.last_uid, self.last_id = home[0], number
+            self._last_alarm_list_version = f"{home[0]}:{number}"
             self.alarms = {}
             self.alarms_skipped = {}
             for alarm_id, record in household.alarms.items():
                 zone_for = resolve(record["room_uuid"])
+                if zone_for is not None and zone_for.home != zone.home:
+                    continue
                 alarm = Alarm(zone_for, **{k: v for k, v in record.items()
                                            if k not in ("alarm_id", "room_uuid")})
                 alarm.room_uuid = record["room_uuid"]
@@ -830,7 +847,6 @@ def build_alarms_module(household, resolve):
                     self.alarms_skipped[alarm_id] = alarm
                 else:
                     self.alarms[alarm_id] = alarm
-            self.last_alarm_list_version = household.alarm_list_version
 
         def update_skipped(self, zone):
             for alarm_id, alarm in list(self.alarms_skipped.items()):

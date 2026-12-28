@@ -160,7 +160,8 @@ add-on does not guess which room has it.
 Space stops a converted stream and never pauses it, though the speaker offers Pause: Play after a pause made the speaker
 ask for the rest of the stream, which has none, and it went silent after the add-on had said "Play" (the owner's
 speakers, 28 December 2026). After Stop it plays. A short file is converted and sent whole before the speaker reports that
-it plays; the end of FFmpeg's output counts as a failure only when FFmpeg says so.
+it plays; the end of FFmpeg's output counts as a failure only when FFmpeg says so. When somebody else gives the speaker
+another source during the conversion, the other attempts are not made (`urls.SourceChanged`).
 
 The pinned release is the one TikTok Live Reader installs, so a machine with both add-ons fetches one archive.
 `tests/test_ffmpeg.py` serves a stand-in archive from a local HTTP server, so no test touches the network; it covers
@@ -196,8 +197,9 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   ("Living Room, not responding") and changes nothing; it once took the first room instead, and raised its volume without
   naming it (Fable's review, 28 December 2026). Only opening the layer and Left and Right, which name the room they reach,
   go on elsewhere (`moving=True`).
-- A key held down repeats faster than a speaker answers. Of the volume and settings steps (`STEPS`) only one of each
-  waits in the queue: eight of them once went on for more than four seconds after Page Up was let go.
+- A key held down repeats faster than a speaker answers. A volume or settings step (`STEPS`) that waits last in the queue
+  is not put there again: eight of them once went on for more than four seconds after Page Up was let go. After another
+  command it counts again, since it is for another room or setting.
 - The topology is shared, so `Controller.groups()` asks the selected room first and skips a room that does not
   answer: a portable gone to sleep must not stop the others being listed. A battery read that times out is
   reported as unread rather than failing the whole group.
@@ -207,7 +209,7 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   confirming; commands are not repeated blindly, and partial changes are reported. A transfer is carried through once
   the source starts to leave, and the target's old volume comes back only once the target is certainly on its own and
   silent (`Transfer._undo`); a target somebody else has put in another group is left there. The target takes the source's
-  volume, except where either of them is at fixed output: that one reports 100 percent.
+  volume, except where either of them is at fixed output, or does not say whether it is: that one reports 100 percent.
 - Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
   alarm's room offer only the selected room's own household (`Controller.household`).
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
@@ -237,7 +239,10 @@ Play), each now covered by a unit test:
   list says the repeat in the dialog's words, not `ON_135`. S with a timer running opens on what is left of it.
 - The alarm list is read from one speaker, and an alarm is deleted on its own. The first may list it a moment longer, so
   what was deleted here stays out of the open list (28 December 2026; it was said as still there right after "Alarm
-  deleted").
+  deleted"). It leaves the list also when the list cannot be read again: SoCo has taken its number away, and Space on it
+  would create it anew.
+- SoCo's `Alarms` is one for the process and reads a list only when its number is higher. Another Sonos system counts its
+  own, so `AlarmMenu.reload` forgets the list of the first one; the simulated `Alarms` numbers them the same way.
 - One file played with Control+F is named ("Playing 01-silence"), not counted ("Playing 1 files."). F2 keeps a
   name to 160 characters, like a station's name.
 - The scripts and the fuzzer that found these live outside the repository; they drive `Session(network="real")`

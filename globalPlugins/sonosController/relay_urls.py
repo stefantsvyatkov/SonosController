@@ -5,6 +5,7 @@ from .relay import fallback_modes
 from .urls import (
     AudioSource,
     Canceled,
+    SourceChanged,
     _confirmed_start,
     _direct,
     _raise_direct_error,
@@ -95,6 +96,10 @@ def play_url(player, url, canceled=lambda: False, progress=lambda message: None,
                 if session is not None:
                     relay.stop(session)
                 return ""
+            except SourceChanged:
+                # Another attempt would take the speaker back from whoever chose it.
+                relay.stop(session)
+                raise
             except Exception as error:
                 last_error = error
                 if session is not None:
