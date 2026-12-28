@@ -326,6 +326,13 @@ def scenario_smoke(run):
                   f"up said {up}, down said {down}")
     run.press_and_hear("space", r".", "play or pause answers")
     run.press_and_hear("p", r".", "the track can be reported")
+    # The menus' keys do nothing here, and Windows does not get them either.
+    run.mark = len(run.log.speech())
+    for key in ("enter", "delete", "f2", "n"):
+        press(key)
+    time.sleep(1.5)
+    run.check("Enter, Delete, F2 and N say nothing in the layer", not run.since_mark(), repr(run.since_mark()))
+    run.number("up", "and the layer is still on")
     # An unrelated key leaves the layer and reaches Windows, which is what
     # makes the layer safe to leave on.
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")

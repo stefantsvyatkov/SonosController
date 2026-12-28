@@ -27,7 +27,10 @@ KEYS = {
     "kb:pageUp": "pageUp", "kb:pageDown": "pageDown",
 }
 
-# Actions that only make sense inside a mode, so the main layer ignores them.
+# Actions that only make sense inside a mode.  Everywhere else in the layer they do
+# nothing, and still do not reach the program behind: Delete pressed after a
+# favorite closed the menu by playing went to a file there (the owner's poll,
+# 28 December 2026).
 MODE_ONLY = ("applyGroup", "newAlarm", "delete", "rename")
 
 TOGGLE = "kb:NVDA+shift+control+s"
@@ -70,12 +73,12 @@ VOLUME = frozenset({"up", "down", "pageUp", "pageDown"})
 MODES = {
     "favorites": Mode(
         start="menuFavoritesStart", shortcut="kb:f",
-        actions={**MENU_MOVES, **MENU_PAGES, "applyGroup": "menuEnter",
+        actions={**MENU_MOVES, **MENU_PAGES, "applyGroup": "menuEnter", "playPause": "menuEnter",
                  "left": "menuLeft", "right": "menuRight",
                  "delete": "menuDelete", "rename": "menuRename"}),
     "history": Mode(
         start="menuHistoryStart", shortcut="kb:h",
-        actions={**MENU_MOVES, **MENU_PAGES, "applyGroup": "menuEnter",
+        actions={**MENU_MOVES, **MENU_PAGES, "applyGroup": "menuEnter", "playPause": "menuEnter",
                  "delete": "menuDelete", "rename": "menuRename",
                  "addFavorite": "menuAddFavorite"}),
     "timer": Mode(

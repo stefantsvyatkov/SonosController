@@ -92,8 +92,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     #: Gestures accepted in the main layer, normalized once at class level.
     _mainGestures = _normalize(key for key, action in KEYS.items()
                                if action not in MODE_ONLY)
+    #: Gestures that are the layer's own everywhere, even where they do nothing.
+    _heldGestures = _normalize(key for key, action in KEYS.items() if action in MODE_ONLY) | _normalize((TOGGLE,))
     _modeGestures = {name: _normalize(mode.gestures()) for name, mode in MODES.items()}
-    _toggleGesture = inputCore.normalizeGestureIdentifier(TOGGLE)
 
     def __init__(self):
         super().__init__()
@@ -137,8 +138,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         identifiers = gesture.normalizedIdentifiers
         if not any(identifier.startswith("kb") for identifier in identifiers):
             return True
-        allowed = set(self._modeGestures[self.mode] if self.mode else self._mainGestures)
-        allowed.add(self._toggleGesture)
+        allowed = self._heldGestures | (self._modeGestures[self.mode] if self.mode else self._mainGestures)
         # The toggle may also be on a key of the user's own, from Input gestures.
         # Leaving the layer here would have the script turn it on again.
         if allowed.intersection(identifiers) or getattr(gesture, "script", None) == self.script_toggle:
@@ -630,11 +630,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             return
         mode = self.mode
         if mode is not None and action != MODES[mode].start:
-            action = MODES[mode].translate(action)
-            if action is None:
+            translated = MODES[mode].translate(action)
+            if translated is None and action not in MODE_ONLY:
                 # Nothing in this mode handles the key; fall back to the layer.
                 self.script_back(None)
                 return
+            action = translated or action
+        if action in MODE_ONLY:
+            return  # Nothing for it to do here.
         if not self._enqueue(action) and action.endswith("Start"):
             self.mode = None
 

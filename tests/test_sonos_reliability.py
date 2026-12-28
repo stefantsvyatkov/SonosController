@@ -177,6 +177,48 @@ class HeldKeys(ReliabilityTest):
         self.assertEqual(room._values["volume"], start + 6)
 
 
+class MenuKeysElsewhere(ReliabilityTest):
+    """Enter, Delete, F2 and N where they have nothing to do (the owner's poll, 28 December 2026)."""
+
+    KEYS = ("kb:enter", "kb:delete", "kb:f2", "kb:n")
+
+    def test_they_do_nothing_in_the_layer(self):
+        self.layer()
+        self.assertEqual(self.press(*self.KEYS), [])
+        self.assertEqual(self.session.mode, "layer")
+
+    def test_delete_after_a_favorite_was_played_stays_in_the_layer(self):
+        self.layer()
+        self.assertEqual(self.press("kb:f", "kb:enter")[-1], "Playing Test Radio")
+        self.assertEqual(self.press("kb:delete"), [])
+        self.assertEqual(self.session.mode, "layer")
+
+    def test_a_menu_without_a_use_for_them_stays_open(self):
+        self.layer()
+        for opening, mode, unused in (("kb:control+s", "settings", self.KEYS),
+                                      ("kb:s", "menu:timer", ("kb:delete", "kb:f2", "kb:n")),
+                                      ("kb:f", "menu:favorites", ("kb:n",)),
+                                      ("kb:a", "menu:alarms", ("kb:f2",)),
+                                      ("kb:g", "group", ("kb:delete", "kb:f2", "kb:n"))):
+            with self.subTest(mode):
+                if mode == "group":
+                    self.house.find("Living Room").playback.state = "PLAYING"
+                self.press(opening)
+                self.assertEqual(self.press(*unused), [])
+                self.assertEqual(self.session.mode, mode)
+                self.press("kb:escape")
+
+    def test_space_plays_the_selected_entry(self):
+        self.layer()
+        self.assertEqual(self.press("kb:f", "kb:space")[-1], "Playing Test Radio")
+        self.assertEqual(self.press("kb:h", "kb:space")[-1], "Playing Test Radio")
+        self.assertEqual(self.session.mode, "layer")
+
+    def test_another_key_still_leaves_and_goes_through(self):
+        self.layer()
+        self.assertEqual(self.press("kb:j"), ["<passed to Windows: kb:j>", "Sonos off."])
+
+
 class OwnToggleKey(ReliabilityTest):
     """The layer's command on a key of the user's own, from NVDA's Input gestures."""
 
