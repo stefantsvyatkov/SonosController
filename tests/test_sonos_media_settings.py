@@ -78,7 +78,7 @@ class MediaTests(unittest.TestCase):
         p.get_current_track_info = lambda: {"position": "0:00:05", "duration": "0:01:00"}
         positions = []
         p.seek = lambda position: positions.append(position)
-        c = backend.Controller(lambda **kw: [p])
+        c = backend.Controller(lambda **kw: [p], selected=p.uid)
         c.execute("seekBack")
         c.execute("seekForward")
         self.assertEqual(positions, ["0:00:00", "0:00:15"])
@@ -92,7 +92,7 @@ class MediaTests(unittest.TestCase):
         p.actions = "Seek"
         p.get_current_track_info = lambda: {"position": "0:03:00", "duration": "0:00:00"}
         p.seek = lambda **kw: self.fail("Must not seek a stream without duration")
-        self.assertIn("unavailable", backend.Controller(lambda **kw: [p]).execute("seekForward"))
+        self.assertIn("unavailable", backend.Controller(lambda **kw: [p], selected=p.uid).execute("seekForward"))
 
     def test_spotify_dlna_time_seek(self):
         p = Player("a", "Room")
@@ -101,7 +101,7 @@ class MediaTests(unittest.TestCase):
         p.get_current_track_info = lambda: {"uri": "x-sonos-vli:spotify:session", "position": "0:01:00", "duration": "0:03:00"}
         positions = []
         p.seek = lambda position: positions.append(position)
-        backend.Controller(lambda **kw: [p]).execute("seekForward")
+        backend.Controller(lambda **kw: [p], selected=p.uid).execute("seekForward")
         self.assertEqual(positions, ["0:01:10"])
 
 
@@ -110,7 +110,7 @@ class SettingsTests(unittest.TestCase):
         p = Player("a", "Room")
         Group(p)
         p.bass, p.treble, p.loudness, p.status_light, p.buttons_enabled = 10, 0, True, False, True
-        settings = Settings(backend.Controller(lambda **kw: [p]))
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
         settings.adjust(1)
         self.assertEqual(p.bass, 10)
         settings.adjust(-1)
@@ -126,7 +126,7 @@ class SettingsTests(unittest.TestCase):
         p = Player("a", "Room")
         Group(p)
         p.status_light = True
-        settings = Settings(backend.Controller(lambda **kw: [p]))
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
         self.assertEqual({option.key for _, option in settings.items}, {"status_light", "volume", "mute"})
         self.assertIn("Status light", settings.describe())
 
@@ -141,7 +141,7 @@ class SettingsTests(unittest.TestCase):
     def test_soundbar_without_surround_or_sub_hides_controls(self):
         p = self.model("Sonos Beam", is_soundbar=True, has_satellites=False, has_subwoofer=False,
                        night_mode=False, dialog_mode=True, audio_delay=0, surround_enabled=True, sub_enabled=True)
-        settings = Settings(backend.Controller(lambda **kw: [p]))
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
         keys = {o.key for _, o in settings.items}
         self.assertTrue({"night_mode", "dialog_mode", "audio_delay"} <= keys)
         self.assertFalse({"surround_enabled", "sub_enabled"} & keys)
@@ -152,13 +152,13 @@ class SettingsTests(unittest.TestCase):
                        has_satellites=True, _ht_sat_chan_map="rear:LR;rear2:RR;sub:SW",
                        has_subwoofer=True, surround_enabled=True, sub_enabled=True,
                        sub_gain=0, speech_enhance_enabled=True, dialog_mode=True)
-        keys = {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items}
+        keys = {o.key for _, o in Settings(backend.Controller(lambda **kw: [p], selected=p.uid)).items}
         self.assertTrue({"sub_gain", "sub_enabled", "surround_enabled", "speech_enhance_enabled"} <= keys)
         self.assertNotIn("dialog_mode", keys)
 
     def test_amp_crossover_and_calibration_none(self):
         p = self.model("Sonos Amp", sub_crossover=80, trueplay=None)
-        settings = Settings(backend.Controller(lambda **kw: [p]))
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
         keys = {o.key for _, o in settings.items}
         self.assertIn("sub_crossover", keys)
         self.assertNotIn("trueplay", keys)
@@ -166,9 +166,9 @@ class SettingsTests(unittest.TestCase):
     def test_fixed_output_is_left_to_the_sonos_app(self):
         # Switched on by accident, it can send an amplifier to full volume.
         p = self.model("Sonos Port", supports_fixed_volume=True, fixed_volume=False)
-        self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items})
+        self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p], selected=p.uid)).items})
         p.get_speaker_info = lambda: {"model_name": "Sonos Era 100"}
-        self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p])).items})
+        self.assertNotIn("fixed_volume", {o.key for _, o in Settings(backend.Controller(lambda **kw: [p], selected=p.uid)).items})
 
     def test_balance_and_timer_conversion(self):
         p = self.model("Sonos Port", balance=(100, 100), is_coordinator=True)
@@ -176,7 +176,7 @@ class SettingsTests(unittest.TestCase):
         p.get_sleep_timer = lambda: None
         saved = []
         p.set_sleep_timer = saved.append
-        settings = Settings(backend.Controller(lambda **kw: [p]))
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
         settings.index = next(i for i, (_, o) in enumerate(settings.items) if o.key == "balance")
         settings.adjust(1)
         self.assertEqual(p.balance, (99, 100))

@@ -73,10 +73,14 @@ class Transfer:
             return _("Transfer canceled.")
         joined = leaving = moved = False
         failure = None
+        # A Port or Connect at fixed output has no volume to give or take: it
+        # reports the full one, and refuses any other.
+        volumes = not (self.controller.fixed_rooms(self.source.group) or self.controller.fixed_rooms(target.group))
         previous_volume = target.volume
         source_volume = self.source.volume
         try:
-            target.volume = source_volume
+            if volumes:
+                target.volume = source_volume
             if not self.canceled():
                 joined = True  # A timeout can occur after the speaker applied the request.
                 self.began()
@@ -101,7 +105,7 @@ class Transfer:
                 raise RuntimeError(_(
                     "Transfer failed. Cleanup could not be confirmed. Check the rooms in the Sonos app."
                 )) from (failure or error)
-        if not moved:
+        if not moved and volumes:
             try:
                 target.volume = previous_volume
             except Exception as error:

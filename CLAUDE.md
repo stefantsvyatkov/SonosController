@@ -179,6 +179,12 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   only when none answers, and stops after the response window once one speaker has replied (four seconds if none
   does). Addresses are hints, never saved room or group state. A player's port comes from its SSDP LOCATION or the
   topology, so the further rooms of an Amp Multi, which share its address on other ports, are found too.
+- A command runs in the selected room or not at all. When that room does not answer, `Controller.current()` says so
+  ("Living Room, not responding") and changes nothing; it once took the first room instead, and raised its volume without
+  naming it (Fable's review, 28 December 2026). Only opening the layer and Left and Right, which name the room they reach,
+  go on elsewhere (`moving=True`).
+- A key held down repeats faster than a speaker answers. Of the volume and settings steps (`STEPS`) only one of each
+  waits in the queue: eight of them once went on for more than four seconds after Page Up was let go.
 - The topology is shared, so `Controller.groups()` asks the selected room first and skips a room that does not
   answer: a portable gone to sleep must not stop the others being listed. A battery read that times out is
   reported as unread rather than failing the whole group.
@@ -187,7 +193,8 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
 - Transfer and grouping reuse the rooms found on entry. Both wait for fresh topology after each change before
   confirming; commands are not repeated blindly, and partial changes are reported. A transfer is carried through once
   the source starts to leave, and the target's old volume comes back only once the target is certainly on its own and
-  silent (`Transfer._undo`); a target somebody else has put in another group is left there.
+  silent (`Transfer._undo`); a target somebody else has put in another group is left there. The target takes the source's
+  volume, except where either of them is at fixed output: that one reports 100 percent.
 - Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
   alarm's room offer only the selected room's own household (`Controller.household`).
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
@@ -277,7 +284,8 @@ session.close()
 
 `press()` reproduces NVDA's dispatch order: every `decide_executeGesture` handler runs first, and only then is the
 gesture looked up in the add-on's bindings. That is what makes mode-switching bugs visible, because the add-on
-unbinds keys from inside its own handler. After each press the emulator waits until the worker thread, the
+unbinds keys from inside its own handler. Names in a gesture are sorted as NVDA sorts them, by the alphabet and the
+main key with them: Windows+D is `kb:d+windows`. After each press the emulator waits until the worker thread, the
 simulated network and the `wx.CallAfter` queue are idle, so assertions do not race.
 
 Modal dialogs are driven from the test through `session.on_dialog(callback)`; the dialog's `read()` gives the title
@@ -362,7 +370,8 @@ The sandbox's network sits behind its own virtual switch, so SSDP never reaches 
 
 Scenarios:
 
-- `smoke` - the layer turns on and names a room, the arrows move the volume, play and track reporting answer.
+- `smoke` - the layer turns on and names a room, the arrows move the volume, play and track reporting answer, and a key
+  of the user's own (the agent's `gestures.ini`) turns the layer on and off.
 - `pagekeys` - Page Up and Page Down move five, in the arrows' direction, for the volume and in speaker settings.
 - `alarms` - editing and adding an alarm say nothing about the volume on opening, Up gives the next larger hour,
   the hours wrap, a new alarm repeats Once, a custom duration stops at its largest hour.

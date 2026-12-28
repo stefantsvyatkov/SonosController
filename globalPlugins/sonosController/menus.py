@@ -250,17 +250,22 @@ class Favorites(EntryList):
     def remove(self, wanted):
         if wanted[0] != "sonos-favorite":
             return super().remove(wanted)
-        self._change_sonos(wanted, self.player.favorites.remove)
+        self._change_sonos(wanted, self.player.favorites.remove, self.sonos.remove)
         return _("Removed. {entry}").format(entry=self.describe())
 
     def rename(self, wanted, title):
         if wanted[0] != "sonos-favorite":
             return super().rename(wanted, title)
-        self._change_sonos(wanted, lambda favorite: self.player.favorites.rename(favorite, title))
+        self._change_sonos(wanted, lambda favorite: self.player.favorites.rename(favorite, title),
+                           lambda favorite: setattr(favorite, "title", title))
         return _("Renamed. {entry}").format(entry=self.describe())
 
-    def _change_sonos(self, wanted, change):
-        """Change one Sonos favorite, then read the list the way every controller now sees it."""
+    def _change_sonos(self, wanted, change, note):
+        """Change one Sonos favorite, then read the list the way every controller now sees it.
+
+        The change is made by then, so a list that cannot be read again is no
+        failure: ``note`` makes the same change in the one that is here.
+        """
         favorite = next((f for f in self.sonos if f.item_id == wanted[1]), None)
         if favorite is None:
             raise RuntimeError(_("This item is no longer in the list."))
@@ -272,7 +277,11 @@ class Favorites(EntryList):
                 raise RuntimeError(_("This item is no longer in the list.")) from error
             raise
         self.section = self.SONOS
-        self.sonos = favorites(self.player)
+        try:
+            self.sonos = favorites(self.player)
+        except Exception:
+            log.debug("Sonos favorites could not be read again", exc_info=True)
+            note(favorite)
         # A renamed favorite may move in the list; the selection follows it.
         moved = next((i for i, f in enumerate(self.sonos) if f.item_id == wanted[1]), None)
         if moved is not None:

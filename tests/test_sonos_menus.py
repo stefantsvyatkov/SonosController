@@ -21,7 +21,7 @@ class MenuTests(unittest.TestCase):
     def setUp(self):
         self.player = Player("one", "Room")
         Group(self.player)
-        self.controller = backend.Controller(lambda **kw: [self.player])
+        self.controller = backend.Controller(lambda **kw: [self.player], selected=self.player.uid)
         self.calls = []
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
@@ -162,7 +162,7 @@ class AlarmTests(unittest.TestCase):
         self.patcher = patch.object(vendors, "soco_submodule", return_value=alarm_module)
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
-        self.controller = backend.Controller(lambda **kw: [self.room])
+        self.controller = backend.Controller(lambda **kw: [self.room], selected=self.room.uid)
         self.menu = AlarmMenu(self.controller)
 
     def data(self):

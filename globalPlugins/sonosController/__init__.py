@@ -2,7 +2,6 @@
 
 import os
 import queue
-import re
 import threading
 import time
 
@@ -51,8 +50,16 @@ RETURN_WINDOW = 2.0
 #: What changes which rooms play together: its outcome is said even to a user
 #: who has pressed Escape, since some of it may already have happened.
 ROOM_CHANGES = ("groupCommit", "breakUp", "transferCommit")
-#: Keys that leave a dialog for another window rather than close it.
-SWITCH_WINDOW = re.compile(r"(?:^|[:+])(?:windows\+|alt\+(?:shift\+)?(?:tab|escape)$|control\+escape$)")
+#: Keys that leave a dialog for another window rather than close it, beside
+#: every combination with the Windows key.  Sets, since NVDA sorts the names in
+#: a gesture by the alphabet: Windows+D is "d+windows".
+SWITCH_WINDOW = ({"alt", "tab"}, {"alt", "shift", "tab"}, {"alt", "escape"}, {"alt", "shift", "escape"},
+                 {"control", "escape"})
+#: Steps of a value.  A key held down repeats faster than a speaker answers, and
+#: the steps left waiting went on raising the volume after it was let go, so one
+#: of each waits at most.
+STEPS = ("up", "down", "pageUp", "pageDown",
+         "settingsLeft", "settingsRight", "settingsPageUp", "settingsPageDown")
 
 
 def _saved():
@@ -66,6 +73,11 @@ def _saved():
     if CONFIG_SECTION not in base:
         base[CONFIG_SECTION] = {}
     return base[CONFIG_SECTION]
+
+
+def _switches_window(identifier):
+    keys = set(identifier.partition(":")[2].split("+"))
+    return "windows" in keys or keys in SWITCH_WINDOW
 
 
 def _normalize(gestures):
@@ -127,7 +139,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             return True
         allowed = set(self._modeGestures[self.mode] if self.mode else self._mainGestures)
         allowed.add(self._toggleGesture)
-        if allowed.intersection(identifiers):
+        # The toggle may also be on a key of the user's own, from Input gestures.
+        # Leaving the layer here would have the script turn it on again.
+        if allowed.intersection(identifiers) or getattr(gesture, "script", None) == self.script_toggle:
             return True
         # An unrelated key leaves the layer; a main-layer command inside a mode
         # returns to the layer first and then runs as usual.
@@ -167,7 +181,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         dialog, in real NVDA). A key that switches windows is the user leaving
         the dialog, and is said as usual.
         """
-        if any(SWITCH_WINDOW.search(identifier) for identifier in gesture.normalizedIdentifiers):
+        if any(map(_switches_window, gesture.normalizedIdentifiers)):
             self.returnUntil = 0.0
         else:
             self._expectReturn()
@@ -627,12 +641,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def _enqueue(self, action):
         if self.closed or not self.active:
             return False
+        if action in STEPS and self._waiting(action):
+            return True
         try:
             self.tasks.put_nowait((self.generation, action))
             return True
         except queue.Full:
             self._say(_("Sonos is busy."))
             return False
+
+    def _waiting(self, action):
+        with self.tasks.mutex:
+            return (self.generation, action) in self.tasks.queue
 
     def _drain(self):
         while True:
@@ -659,9 +679,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if self.active:
             self.script_exit(gesture)
             return
+        if self.worker is None:
+            return  # In secure mode a key of the user's own can still lead here.
         self.active = True
         self.generation += 1
-        self.bindGestures(KEYS)
+        if not self.dialogOpen:  # The dialog's keys are its own; the layer's come back as it closes.
+            self.bindGestures(KEYS)
         self._say(_("Connecting..."))
         self._submit("open")
 

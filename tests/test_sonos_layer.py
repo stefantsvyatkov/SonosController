@@ -82,7 +82,7 @@ class LayerTests(unittest.TestCase):
         self.assertNotIn("stale", self.messages)
         self.plugin.script_toggle(None)
         for _ in range(20):
-            self.plugin.script_up(None)
+            self.plugin.script_next(None)
         self.assertEqual(self.plugin.tasks.qsize(), 8)
         self.assertIn("Sonos is busy.", self.messages)
         self.plugin.terminate()
@@ -271,7 +271,7 @@ class LayerTests(unittest.TestCase):
     def test_full_queue_does_not_leave_unstarted_mode(self):
         self.plugin.script_toggle(None)
         for _ in range(8):
-            self.plugin.script_up(None)
+            self.plugin.script_next(None)
         self.plugin.script_alarms(None)
         self.assertIsNone(self.plugin.mode)
         self.plugin.script_settings(None)

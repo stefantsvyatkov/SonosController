@@ -133,7 +133,7 @@ class FocusReturn(LibraryTest):
         for key in ("kb:y", "kb:alt+tab"):
             self.session.inputCore.decide_executeGesture.decide(nvda.Gesture(key))
         self.assertEqual(self.session.return_focus(), WINDOW)
-        for key in ("kb:windows+d", "kb:control+escape"):
+        for key in ("kb:windows+d", "kb:windows+tab", "kb:alt+shift+tab", "kb:control+escape"):
             self.session.inputCore.decide_executeGesture.decide(nvda.Gesture("kb:n"))
             self.session.inputCore.decide_executeGesture.decide(nvda.Gesture(key))
             self.assertEqual(plugin.returnUntil, 0.0, key)

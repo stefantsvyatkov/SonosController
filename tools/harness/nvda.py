@@ -15,11 +15,9 @@ import types
 # ---------------------------------------------------------------- gestures
 
 def normalizeGestureIdentifier(identifier):
-    """Lower-case the gesture and sort its modifiers, as NVDA does."""
-    source, _, key = identifier.partition(":")
-    parts = key.lower().split("+")
-    modifiers, main = sorted(parts[:-1]), parts[-1]
-    return f"{source.lower()}:{'+'.join(modifiers + [main])}"
+    """Lower-case the gesture and sort all its keys, as NVDA does: Windows+D is "d+windows"."""
+    source, _, key = identifier.lower().partition(":")
+    return f"{source}:{'+'.join(sorted(key.split('+')))}"
 
 
 MODIFIERS = {"control", "shift", "alt", "nvda", "windows"}

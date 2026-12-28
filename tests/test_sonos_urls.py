@@ -7,7 +7,7 @@ from unittest.mock import patch
 package = types.ModuleType('url_test_package')
 package.__path__ = [str(Path(__file__).resolve().parents[1] / 'globalPlugins/sonosController')]
 sys.modules[package.__name__] = package
-from url_test_package import urls
+from url_test_package import relay_urls, urls
 
 class Response:
     def __init__(self, url, mime, body=b'', status=200, **headers):
@@ -121,7 +121,7 @@ class UrlTests(unittest.TestCase):
 
     def test_cancel_does_not_touch_speaker(self):
         player = Player()
-        self.assertEqual(urls.play_url(player, 'http://example.com/live', canceled=lambda: True), '')
+        self.assertEqual(relay_urls.play_url(player, 'http://example.com/live', canceled=lambda: True), '')
         self.assertEqual(player.calls, [])
 
     def test_changed_source_is_not_success(self):
@@ -133,8 +133,8 @@ class UrlTests(unittest.TestCase):
     def test_format_rejection_tries_second_direct_transport(self):
         class Rejected(Exception): error_code = '714'
         source = urls.AudioSource('http://example.com/live', 'radio', 'audio/mpeg', 'Radio')
-        with patch.object(urls, 'resolve_audio', return_value=source), patch.object(urls, '_confirmed_start', side_effect=[Rejected(), True]) as start:
-            self.assertEqual(urls.play_url(Player(), source.url), 'Playing Radio')
+        with patch.object(relay_urls, 'resolve_audio', return_value=source), patch.object(urls, '_confirmed_start', side_effect=[Rejected(), True]) as start:
+            self.assertEqual(relay_urls.play_url(Player(), source.url), 'Playing Radio')
             self.assertEqual(start.call_count, 2)
 
 
@@ -151,9 +151,8 @@ class UrlTests(unittest.TestCase):
 
     def test_failed_ogg_has_actionable_error(self):
         source = urls.AudioSource('http://example.com/radio.ogg', 'radio', 'application/ogg', 'Radio')
-        with patch.object(urls, 'resolve_audio', return_value=source), patch.object(urls, '_confirmed_start', side_effect=RuntimeError('The speaker did not start playing the stream.')):
-            with self.assertRaisesRegex(RuntimeError, 'MP3 or AAC'):
-                urls.play_url(Player(), source.url)
+        with self.assertRaisesRegex(RuntimeError, 'MP3 or AAC'):
+            urls._raise_direct_error(source, RuntimeError(urls.NOT_STARTED))
 
     def test_opus_is_detected(self):
         sample = b"OggS" + b"\0" * 24 + b"OpusHead"

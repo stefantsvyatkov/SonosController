@@ -19,7 +19,7 @@ class TransferTests(unittest.TestCase):
         self.source.all_zones = self.target.all_zones = [self.source, self.target]
         Group(self.source)
         Group(self.target)
-        self.controller = backend.Controller(lambda **kw: [self.source, self.target])
+        self.controller = backend.Controller(lambda **kw: [self.source, self.target], selected=self.source.uid)
         self.canceled = False
         self.calls = []
         def join(source):

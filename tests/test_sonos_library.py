@@ -307,6 +307,15 @@ class SonosFavorites(LibraryTest):
         self.assertEqual(self.titles(), ["Jazz Playlist"])
         self.assertEqual(self.press("kb:delete"), "Removed. No Sonos favorites.")
 
+    def test_a_change_made_is_said_when_the_list_cannot_be_read_again(self):
+        self.press("kb:f")
+        self.session.household.fail("get_sonos_favorites", TimeoutError("no answer"))
+        self.session.responder.text_answer = "Morning"
+        self.assertEqual(self.press("kb:f2"), "Renamed. Morning, 1 of 2")
+        self.session.responder.message_answer = self.session.wx.YES
+        self.assertEqual(self.press("kb:delete"), "Removed. Jazz Playlist, 1 of 1")
+        self.assertEqual(self.titles(), ["Jazz Playlist"])
+
     def test_a_favorite_removed_in_the_sonos_app_meanwhile_is_said(self):
         self.press("kb:f")
         self.session.household.favorites.pop(0)

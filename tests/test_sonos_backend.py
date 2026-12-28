@@ -65,7 +65,8 @@ class ControllerTests(unittest.TestCase):
         self.stereo = Group(self.era, self.satellite)
         self.portable = Group(self.move)
         self.saved = []
-        self.controller = backend.Controller(lambda **kw: [self.move, self.era], remember=self.saved.append)
+        self.controller = backend.Controller(lambda **kw: [self.move, self.era], selected=self.era.uid,
+                                             remember=self.saved.append)
 
     def test_stereo_hidden_and_navigation_wraps(self):
         self.assertEqual(self.controller.execute("open"), "Sonos, Living room, 25 percent")

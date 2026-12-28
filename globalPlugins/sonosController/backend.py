@@ -69,11 +69,23 @@ class Controller:
     def label(self, group):
         return ", ".join(p.player_name for p in self.members(group)) or group.coordinator.player_name
 
-    def current(self):
+    def current(self, moving=False):
+        """The selected room's group.
+
+        A selected room that does not answer is never exchanged for another
+        without a word: the volume would go up, or music start, in a room nobody
+        chose.  Only opening the layer and Left and Right, which name the room
+        they reach, pass ``moving`` and go on from the first one.
+        """
         groups = self.groups()
         for group in groups:
             if any(p.uid == self.selected for p in group.members):
                 return group
+        if not moving:
+            room = next((p for p in self.rooms if p.uid == self.selected), None)
+            if room is None:
+                raise RuntimeError(_("The speaker did not answer. Try again."))
+            raise RuntimeError(_("{room}, not responding").format(room=room.player_name))
         group = groups[0]
         self.select(group)
         return group
@@ -98,10 +110,10 @@ class Controller:
     def execute(self, action):
         if action == "open":
             self.refresh()
-            return _("Sonos, {status}").format(status=self.describe(self.current()))
+            return _("Sonos, {status}").format(status=self.describe(self.current(moving=True)))
         if action in ("left", "right"):
             groups = self.groups()
-            current = self.current()
+            current = self.current(moving=True)
             index = next((i for i, g in enumerate(groups)
                           if g.coordinator.uid == current.coordinator.uid), None)
             if index is None:

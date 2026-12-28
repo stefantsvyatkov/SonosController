@@ -250,6 +250,9 @@ while ($true) {
             "[update]", "autoCheck = False", "startupNotification = False", "allowUsageStats = False", "askedAllowUsageStats = True",
             "[speech]", "synth = $synth",
             "[development]", "enableScratchpadDir = True")
+        # A key of the user's own for the layer, as NVDA's Input gestures would save it.
+        Set-Content -Path (Join-Path $config "gestures.ini") -Encoding Ascii -Value @(
+            "[globalPlugins.sonosController.GlobalPlugin]", "toggle = kb:control+shift+f9")
         $addon = Join-Path $config "addons\sonosController"
         Copy-Item (Join-Path $stage "addon") $addon -Recurse
         Add-SimulatedHousehold $addon

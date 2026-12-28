@@ -140,6 +140,28 @@ class Rooms(unittest.TestCase):
         self.session.press("kb:space")
         self.assertIn("Audio transferred to", self.session.speech.last())
 
+    def transfer(self, source, target):
+        room = self.house.find(source)
+        room.playback.state = "PLAYING"
+        room.playback.uri = "x-rincon-queue:%s#0" % room.uid
+        room.playback.title = "Song"
+        self.session.select_room(source)
+        heard = self.session.press("kb:t")[-1]
+        for _ in ROOMS:
+            if f"to {target}." in heard or heard == target:
+                break
+            heard = self.session.press("kb:rightArrow")[-1]
+        self.assertEqual(self.session.press("kb:space"), [f"Audio transferred to {target}."])
+
+    def test_a_transfer_from_a_fixed_output_leaves_the_other_volume_alone(self):
+        # Fixed output reports 100 percent, which must not reach a speaker.
+        self.transfer("Hi-Fi", "Study")
+        self.assertEqual(self.house.find("Study")._values["volume"], 25)
+
+    def test_a_transfer_to_a_fixed_output_goes_through(self):
+        self.transfer("Kitchen", "Hi-Fi")
+        self.assertEqual(self.house.find("Hi-Fi")._values["volume"], 100)
+
     def test_a_portable_falling_asleep_does_not_stop_the_others(self):
         self.session.select_room("Kitchen")
         self.house.find("Patio").online = False

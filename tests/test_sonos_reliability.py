@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from harness import Session
+from harness import Session, nvda
 from harness.sonos import default_household
 
 SOUND = "x-rincon-cpcontainer:1006206cspotify"
@@ -95,6 +95,125 @@ class TwoHomes(ReliabilityTest):
             self.press("kb:n")
         self.assertIn("Kitchen", rooms)
         self.assertNotIn("Cabin", rooms)
+
+
+class SilentRoom(ReliabilityTest):
+    """The selected room falls asleep or leaves the network while the layer is on."""
+
+    def setUp(self):
+        self.layer()
+        self.before = self.state()
+        self.house.find("Living Room").online = False
+
+    def state(self):
+        return {p.uid: (p._values["volume"], p._values["mute"], p.playback.state, p._coordinator)
+                for p in self.house.players}
+
+    def test_no_command_reaches_another_room(self):
+        for key in ("kb:upArrow", "kb:pageDown", "kb:m", "kb:space", "kb:shift+g", "kb:shift+f",
+                    "kb:u", "kb:control+f", "kb:g", "kb:t", "kb:f", "kb:s", "kb:a", "kb:control+s", "kb:control+p"):
+            with self.subTest(key):
+                self.assertEqual(self.press(key), ["Living Room, not responding"])
+                self.assertEqual(self.session.mode, "layer")
+        self.assertEqual(self.state(), self.before)
+        self.assertEqual(self.session.conf["sonosController"]["selectedRoom"], self.house.find("Living Room").uid)
+
+    def test_the_arrows_name_another_room_and_go_on_there(self):
+        heard = self.press("kb:rightArrow")[-1]
+        self.assertRegex(heard, r"^\w[\w ]*, \d+ percent$")
+        self.assertNotIn("Living Room", heard)
+        self.assertRegex(self.press("kb:upArrow")[-1], r"^\d+ percent$")
+
+    def test_the_room_works_again_once_it_answers(self):
+        self.press("kb:upArrow")
+        self.house.find("Living Room").online = True
+        volume = self.before[self.house.find("Living Room").uid][0]
+        self.assertEqual(self.press("kb:upArrow"), [f"{volume + 1} percent"])
+
+    def test_the_first_command_after_no_room_was_found_changes_nothing(self):
+        for player in self.house.players:
+            player.online = False
+        self.press("kb:NVDA+shift+control+s", "kb:NVDA+shift+control+s")
+        for player in self.house.players:
+            player.online = player.player_name != "Living Room"
+        self.assertEqual(self.press("kb:upArrow"), ["The speaker did not answer. Try again."])
+        self.assertEqual(self.state(), self.before)
+
+
+class HeldKeys(ReliabilityTest):
+    """A key held down repeats faster than a speaker answers."""
+
+    def hold(self, key, times=20):
+        for _ in range(times):
+            self.press(key, settle=False)
+            time.sleep(0.01)
+
+    def test_the_volume_stops_soon_after_the_key_is_let_go(self):
+        self.layer()
+        self.house.latency = 0.05
+        room = self.house.find("Living Room")
+        room._values["volume"] = 10
+        self.hold("kb:pageUp")
+        released = room._values["volume"]
+        self.session.settle()
+        self.assertLessEqual(room._values["volume"] - released, 10)
+        self.assertNotIn("Sonos is busy.", self.session.speech.drain())
+
+    def test_a_setting_stops_soon_after_the_key_is_let_go(self):
+        self.layer()
+        self.press("kb:control+s")
+        self.house.latency = 0.05
+        room = self.house.find("Living Room")
+        self.hold("kb:leftArrow", 12)
+        released = room._values["bass"]
+        self.session.settle()
+        self.assertLessEqual(released - room._values["bass"], 2)
+
+    def test_separate_presses_all_count(self):
+        self.layer()
+        room = self.house.find("Living Room")
+        start = room._values["volume"]
+        self.press(*["kb:upArrow"] * 6)
+        self.assertEqual(room._values["volume"], start + 6)
+
+
+class OwnToggleKey(ReliabilityTest):
+    """The layer's command on a key of the user's own, from NVDA's Input gestures."""
+
+    def test_it_turns_the_layer_off(self):
+        self.layer()
+        plugin = self.session.plugin
+        gesture = nvda.Gesture("kb:control+shift+f9")
+        gesture.script = plugin.script_toggle
+        self.assertTrue(self.session.inputCore.decide_executeGesture.decide(gesture))
+        gesture.script(gesture)
+        self.session.settle()
+        self.assertFalse(plugin.active)
+        self.assertEqual(self.session.speech.drain(), ["Sonos off."])
+
+    def test_it_does_nothing_in_secure_mode(self):
+        self.session = Session(secure=True)
+        self.addCleanup(self.session.close)
+        self.session.plugin.script_toggle(None)
+        self.assertFalse(self.session.plugin.active)
+        self.assertEqual(self.session.bound_keys, [])
+        self.assertEqual(self.session.speech.drain(), [])
+
+    def test_the_keys_of_an_open_dialog_stay_its_own(self):
+        self.layer()
+        plugin = self.session.plugin
+        heard = []
+
+        def toggle(_dialog):
+            plugin.script_toggle(None)
+            plugin.script_toggle(None)
+            heard.append([key for key in self.session.bound_keys if "nvda" not in key])
+            return False
+
+        self.session.on_dialog(toggle)
+        self.press("kb:a", "kb:n")
+        self.assertEqual(heard, [[]])
+        self.assertIn("kb:p", self.session.bound_keys)
 
 
 class InterruptedRooms(ReliabilityTest):

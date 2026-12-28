@@ -44,13 +44,16 @@ class QueueInUse(Exception):
         self.members = member_ids(player.group)
 
 
-def audio_files(path, recursive=False):
+def audio_files(path, recursive=False, canceled=lambda: False):
     path = os.path.realpath(path)
     if os.path.isfile(path):
         files = [path]
     elif os.path.isdir(path):
         files = []
         for directory, dirs, names in os.walk(path, followlinks=False):
+            # A whole disk or a slow network takes minutes to walk.
+            if canceled():
+                return []
             dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(directory, d))) if recursive else []
             for name in names:
                 candidate = os.path.join(directory, name)
@@ -262,7 +265,7 @@ class LocalFiles:
         structures = vendors.soco().data_structures
         DidlMusicTrack = structures.DidlMusicTrack
         DidlResource = structures.DidlResource
-        paths = audio_files(entry["path"], entry.get("recursive", False))
+        paths = audio_files(entry["path"], entry.get("recursive", False), canceled)
         if canceled():
             return ""
         player = player.group.coordinator

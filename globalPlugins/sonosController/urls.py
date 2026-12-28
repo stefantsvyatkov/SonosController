@@ -8,7 +8,7 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit, unquote
 from xml.etree import ElementTree as ET
 from .i18n import _
 from .playback import source_identity
-from .util import Played, readable, transient, valid_url
+from .util import readable, transient, valid_url
 from . import vendors
 
 
@@ -419,24 +419,3 @@ def _direct(player, source, canceled, progress):
     if last_error is not None:
         raise last_error
     return False
-
-
-def play_url(player, url, canceled=lambda: False, progress=lambda message: None):
-    try:
-        source = resolve_audio(url, canceled=canceled)
-        if canceled():
-            return ""
-        player = player.group.coordinator
-        if source.mime == "audio/opus":
-            raise RuntimeError(_("Direct Sonos URL playback does not support Opus."))
-        try:
-            if _direct(player, source, canceled, progress):
-                return Played(_("Playing {title}").format(title=source.title), source.title)
-        except Canceled:
-            return ""
-        except Exception as error:
-            _raise_direct_error(source, error)
-        raise RuntimeError(NOT_STARTED)
-    except Canceled:
-        return ""
-

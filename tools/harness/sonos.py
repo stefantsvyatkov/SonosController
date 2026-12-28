@@ -451,6 +451,9 @@ class SimPlayer:
             if name not in self._bonded_settings():
                 raise AttributeError(name)
             self._call(f"set {name}")
+            if name == "volume" and self._values["fixed_volume"]:
+                # Like the group's volume; not checked on a real Port.
+                raise SoCoUPnPException("UPnP Error 800 received", error_code="800")
             self._values[name] = value
             return
         object.__setattr__(self, name, value)
@@ -980,7 +983,7 @@ def product_household(latency=0.0):
     asleep = house.add("Garage", "Sonos Roam SL")
     asleep.online = False
     hifi = house.add("Hi-Fi", "Sonos Port")
-    hifi._values["fixed_volume"] = True
+    hifi._values.update(fixed_volume=True, volume=100)
     house.add("Record Player", "Sonos Connect")
     house.add("Terrace", "Sonos Amp")
     house.multi_zone(["Zone 1", "Zone 2", "Zone 3"])

@@ -36,7 +36,7 @@ VK = {
     "home": 0x24, "end": 0x23,
     "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
     "pageup": 0x21, "pagedown": 0x22,
-    "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20, "delete": 0x2E, "f2": 0x71, "f15": 0x7E,
+    "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "space": 0x20, "delete": 0x2E, "f2": 0x71, "f9": 0x78, "f15": 0x7E,
 }
 
 
@@ -214,6 +214,8 @@ class Run:
 
 
 TOGGLE = "nvda+shift+control+s"
+#: The same command as the agent's gestures.ini has it.
+OWN_TOGGLE = "control+shift+f9"
 
 SW_RESTORE = 9
 SPI_SETFOREGROUNDLOCKTIMEOUT = 0x2001
@@ -327,6 +329,13 @@ def scenario_smoke(run):
     # An unrelated key leaves the layer and reaches Windows, which is what
     # makes the layer safe to leave on.
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")
+    # The same command on a key of the user's own (gestures.ini): it once turned
+    # the layer off and straight on again.
+    run.press_and_hear(OWN_TOGGLE, r"^Connecting\.\.\.$", "a key of the user's own turns the layer on")
+    run.hear(r"Sonos,", "the room is announced for it", timeout=20)
+    run.press_and_hear(OWN_TOGGLE, r"^Sonos off\.$", "the same key turns the layer off")
+    time.sleep(1.5)
+    run.check("and it stays off", run.since_mark() == ["Sonos off."], repr(run.since_mark()))
 
 
 def scenario_pagekeys(run):
