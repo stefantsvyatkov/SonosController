@@ -36,7 +36,7 @@
 
 .EXAMPLE
     .\sandbox\Run-Sandbox.ps1
-    .\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.2
+    .\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.3.3
     .\sandbox\Run-Sandbox.ps1 -Scenario norooms -Household empty
     .\sandbox\Run-Sandbox.ps1 -Scenario products -Household products
     .\sandbox\Run-Sandbox.ps1 -Scenario media -Household media
@@ -46,7 +46,7 @@
 param(
     [ValidateSet("smoke", "pagekeys", "alarms", "settings", "norooms", "groups", "products", "library", "media")]
     [string]$Scenario = "smoke",
-    [string[]]$Nvda = @("2026.3"),
+    [string[]]$Nvda = @("2026.3.3"),
     [ValidateSet("default", "empty", "products", "media")]
     [string]$Household = "default",
     [string]$Python = ".tools\python313\python.exe",

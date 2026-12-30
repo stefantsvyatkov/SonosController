@@ -29,7 +29,7 @@ theme, Verdana at 1.2rem, centered headings, and no color or background of its o
 ```bash
 python -m unittest discover -s tests -v   # everything, no hardware needed
 python tools/harness/scenarios.py         # walk through the behavior as speech
-python tools/build.py                     # build/sonosController-<version>.nvda-addon
+python tools/build.py                     # build/SonosController-<version>.nvda-addon
 ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.toml
 ```
 
@@ -40,7 +40,11 @@ build is deterministic and refuses a package that carries an executable or nativ
 its patterns name plus those the `_vendor` manifest lists, stops at any other file in those folders, and replaces the day's earlier package only
 once the new one has passed its checks.
 
-For development, the junction `%APPDATA%\nvda\addons\sonosController` points at this project root and its name
+The add-on's name in `manifest.ini` is SonosController (the owner, 30 December 2026). The package folder, the section in
+NVDA's configuration and the saved files keep `sonosController`, so nothing saved is lost. NVDA compares add-on names
+without regard to capitals, so the new name replaces an installed `sonosController`.
+
+For development, the junction `%APPDATA%\nvda\addons\SonosController` points at this project root and its name
 matches `manifest.ini`. Restart NVDA after updating the checkout, and do not install a second copy alongside it.
 
 ## Conventions
@@ -365,7 +369,7 @@ add-on and real key presses.
 
 ```bash
 .\sandbox\Run-Sandbox.ps1 -Scenario smoke
-.\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.3
+.\sandbox\Run-Sandbox.ps1 -Scenario alarms -Nvda 2026.3.3
 .\sandbox\Run-Sandbox.ps1 -Scenario norooms -Household empty
 .\sandbox\Run-Sandbox.ps1 -Scenario products -Household products
 .\sandbox\Run-Sandbox.ps1 -Scenario media -Household media
@@ -421,6 +425,11 @@ Scenarios:
 
 Every scenario also fails if NVDA logged an error or left a crash dump; the agent keeps the log written while NVDA
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.
+
+Tests with NVDA use the newest stable release (the owner, 30 December 2026: 2026.3.3), checked at
+<https://github.com/nvaccess/nvda/releases> before a round; the default of `-Nvda` in `Run-Sandbox.ps1` follows it. The
+minimum in `manifest.ini`, 2026.2, was the newest stable release when the add-on was imported (17 September 2026); no
+technical reason for it is known: 2026.1 has the same Python 3.13 and add-on API, but the add-on was never run in it.
 
 Staged by hand: `artifacts\sandbox\nvda\nvda_<version>.exe`, one installer per NVDA version, and the portable Python
 for the driver in `.tools\python313`.
