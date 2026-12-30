@@ -203,6 +203,9 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
 - Local files are served by a small HTTP server bound to the interface that reaches the speaker: random URLs for the
   chosen files only, GET, HEAD and byte ranges, no directory listing, 32 connections at most. The add-on creates no
   firewall rules. `serving.py` holds what this server and the FFmpeg relay share.
+- A room with Shuffle on puts the queue in an order of its own as it is filled, so it starts with another file than the
+  first one added. Any file the speaker fetched shows that it plays; waiting for the first one said "Could not confirm
+  playback" over music that played (the owner, 31 December 2026).
 - The last 32 files or folders played stay served, by when a speaker last fetched from them (`MAX_SHARES`). Which room
   still plays one is not known for certain: the Sonos app moves music too, and an Amp Multi has one address for all
   its rooms.

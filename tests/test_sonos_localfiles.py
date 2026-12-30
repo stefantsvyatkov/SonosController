@@ -92,6 +92,35 @@ class LocalFileTests(unittest.TestCase):
         self.assertEqual(files.play(room, {"path": str(self.file)}), "Playing track 2")
         self.assertEqual(files.play(room, {"path": str(self.root)}), "Playing 2 files.")
 
+    def test_a_shuffled_queue_starts_with_another_file(self):
+        """With Shuffle on the music played, and the add-on said that it could not confirm it."""
+        (self.root / "track 10.mp3").write_bytes(b"audio")
+        room = Room("Living Room")
+        with patch.object(room, "play_from_queue", lambda index: room.fetch(1)):
+            self.assertEqual(self.local().play(room, {"path": str(self.root)}), "Playing 2 files.")
+
+    def started(self, *states):
+        """What is said, and after how many checks, by a speaker that goes through ``states``."""
+        room, asked = Room("Living Room"), []
+
+        def answer():
+            asked.append(states[min(len(asked), len(states) - 1)])
+            return {"current_transport_state": asked[-1]}
+
+        with patch.object(room, "get_current_transport_info", answer), patch.object(localfiles.time, "sleep"):
+            try:
+                return self.local().play(room, {"path": str(self.file)}), len(asked)
+            except RuntimeError as error:
+                return str(error), len(asked)
+
+    def test_a_slow_start_is_waited_for(self):
+        self.assertEqual(self.started(*["TRANSITIONING"] * 15, "PLAYING"), ("Playing track 2", 16))
+
+    def test_a_speaker_that_stays_stopped_is_not_waited_for_as_long(self):
+        message = "Files added to the queue. Could not confirm playback. Check the audio format and firewall settings."
+        self.assertEqual(self.started("STOPPED"), (message, 8))
+        self.assertEqual(self.started("TRANSITIONING"), (message, 24))
+
     def test_another_room_keeps_what_it_plays(self):
         """Files started in the kitchen used to cut the living room off before its next track."""
         files = self.local()
@@ -268,12 +297,12 @@ class LocalFileTests(unittest.TestCase):
         with urlopen(Request(url, method="HEAD"), timeout=3) as r:
             self.assertEqual(r.headers["Content-Length"], "10")
             self.assertEqual(r.read(), b"")
-        self.assertFalse(share.was_requested(url))
+        self.assertFalse(share.was_requested())
         with urlopen(Request(url, headers={"Range": "bytes=2-5"}), timeout=3) as r:
             self.assertEqual(r.status, 206)
             self.assertEqual(r.headers["Content-Range"], "bytes 2-5/10")
             self.assertEqual(r.read(), b"2345")
-        self.assertTrue(share.was_requested(url))
+        self.assertTrue(share.was_requested())
         with urlopen(Request(url, headers={"Range": "bytes=-3"}), timeout=3) as r:
             self.assertEqual(r.read(), b"789")
         with self.assertRaises(HTTPError) as error:

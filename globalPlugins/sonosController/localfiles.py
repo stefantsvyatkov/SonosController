@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from .grouping import member_ids
 from .i18n import _
 from .serving import Server, local_address, new_route
-from .util import transient
+from .util import PLAYING, transient
 from . import vendors
 
 #: Refuse folders bigger than this; each batch of 16 is one speaker request.
@@ -21,6 +21,10 @@ QUEUE_BATCH = 16
 #: plays one is not known for certain (the Sonos app moves music too), and
 #: ending it too early would leave that room silent at its next track.
 MAX_SHARES = 32
+#: How many times, half a second apart, a speaker is asked whether it plays: as
+#: long as a station gets, and less for one that is not even starting.
+START_CHECKS = 24
+STOPPED_CHECKS = 8
 #: Tracks per request when a queue is looked through.
 QUEUE_PAGE = 100
 
@@ -105,8 +109,13 @@ class Share:
         self.files = {}
         self.requested = set()
 
-    def was_requested(self, url):
-        return urlsplit(url).path in self.requested
+    def was_requested(self):
+        """Whether a speaker has fetched any of them.
+
+        Not the first in particular: a room with Shuffle on puts the queue in an
+        order of its own, and starts with another file.
+        """
+        return bool(self.requested)
 
 
 class AudioServer:
@@ -282,7 +291,6 @@ class LocalFiles:
         items = [DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
                                 resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
                  for path, (url, mime) in zip(paths, served)]
-        first = items[0].resources[0].uri
         # Looked at last, so that nothing slow stands between this and the change.
         state, ours = self.queue(player)
         if canceled():
@@ -304,17 +312,19 @@ class LocalFiles:
             if canceled():
                 return ""
             player.play_from_queue(0)
-            for attempt in range(8):
+            for attempt in range(START_CHECKS):
                 if canceled():
                     return ""
-                state = player.get_current_transport_info()
-                if state.get("current_transport_state") == "PLAYING" and share.was_requested(first):
+                state = player.get_current_transport_info().get("current_transport_state")
+                if state == "PLAYING" and share.was_requested():
                     if len(items) == 1:
                         return _("Playing {title}").format(title=items[0].title)
                     return _("Playing {count} files.").format(count=len(items))
+                if attempt + 1 >= STOPPED_CHECKS and state not in PLAYING:
+                    break
                 time.sleep(0.5)
         except Exception as error:
-            blocked = added and not share.was_requested(first)
+            blocked = added and not share.was_requested()
             failure = (_("Local playback failed. Check firewall access for NVDA. {count} files added to the queue.")
                        if blocked else _("Local playback failed. {count} files added to the queue."))
             raise RuntimeError(failure.format(count=added)) from error
