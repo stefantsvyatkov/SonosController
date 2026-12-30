@@ -140,7 +140,7 @@ class Rooms(unittest.TestCase):
         self.session.press("kb:space")
         self.assertIn("Audio transferred to", self.session.speech.last())
 
-    def transfer(self, source, target):
+    def transfer(self, source, target, outcome=None):
         room = self.house.find(source)
         room.playback.state = "PLAYING"
         room.playback.uri = "x-rincon-queue:%s#0" % room.uid
@@ -151,18 +151,26 @@ class Rooms(unittest.TestCase):
             if f"to {target}." in heard or heard == target:
                 break
             heard = self.session.press("kb:rightArrow")[-1]
-        self.assertEqual(self.session.press("kb:space"), [f"Audio transferred to {target}."])
+        self.assertEqual(self.session.press("kb:space"), [outcome or f"Audio transferred to {target}."])
 
     def test_a_transfer_from_a_fixed_output_leaves_the_other_volume_alone(self):
         # Fixed output reports 100 percent, which must not reach a speaker.
         self.transfer("Hi-Fi", "Study")
         self.assertEqual(self.house.find("Study")._values["volume"], 25)
 
-    def test_an_output_that_does_not_say_whether_it_is_fixed_is_taken_for_one(self):
-        # The question timed out, the volume then read 100, and the other room got it.
-        self.house.fail("get fixed_volume", TimeoutError("no answer"))
-        self.transfer("Hi-Fi", "Study")
-        self.assertEqual(self.house.find("Study")._values["volume"], 25)
+    def test_nothing_moves_while_a_room_does_not_say_whether_its_output_is_fixed(self):
+        # The question timed out: once the 100 percent of a fixed output went to the other room,
+        # and once the music started there at the louder volume that room was left at.
+        study = self.house.find("Study")
+        study._values["volume"] = 60
+        for source in ("Hi-Fi", "Kitchen"):
+            with self.subTest(source=source):
+                self.house.fail("get fixed_volume", TimeoutError("no answer"))
+                self.transfer(source, "Study", "The speaker did not answer. Try again.")
+                self.assertEqual(study._values["volume"], 60)
+                self.assertNotEqual(study.playback.state, "PLAYING")
+                self.assertEqual(study._coordinator, study.uid)
+                self.assertEqual(self.house.find(source).playback.state, "PLAYING")
 
     def test_a_transfer_to_a_fixed_output_goes_through(self):
         self.transfer("Kitchen", "Hi-Fi")

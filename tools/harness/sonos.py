@@ -444,7 +444,8 @@ class SimPlayer:
                 self._call(f"get {name}")
                 raise SoCoUPnPException(f"UPnP Error {self._refuses[name]} received",
                                         error_code=self._refuses[name])
-            if name not in self._bonded_settings():
+            # SoCo asks every speaker about fixed output, and one without it says no.
+            if name != "fixed_volume" and name not in self._bonded_settings():
                 raise AttributeError(name)
             self._call(f"get {name}")
             return self._values[name]

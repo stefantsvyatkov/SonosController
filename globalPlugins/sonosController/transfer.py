@@ -74,9 +74,13 @@ class Transfer:
         joined = leaving = moved = False
         failure = None
         # A Port or Connect at fixed output has no volume to give or take: it
-        # reports the full one, and refuses any other.  A room that does not
-        # say is taken for one: its 100 percent must never reach a speaker.
-        volumes = all(self.controller.fixed(room) is False for room in (self.source, target))
+        # reports the full one, and refuses any other.  While a room does not
+        # say, nothing is moved: 100 percent could reach a speaker, or the music
+        # start in the target at the louder volume it was left at.
+        fixed = [self.controller.fixed(room) for room in (self.source, target)]
+        if None in fixed:
+            raise RuntimeError(_("The speaker did not answer. Try again."))
+        volumes = not any(fixed)
         if volumes:
             previous_volume = target.volume
             source_volume = self.source.volume
