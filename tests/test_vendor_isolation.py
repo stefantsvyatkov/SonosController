@@ -368,7 +368,6 @@ class VendorIsolationTests(unittest.TestCase):
         """Shift+F subscribes for one event; SoCo kept every such subscription until exit."""
         output = run_isolated(
             r'''
-            import atexit
             import gc
             import http.server
             import queue
@@ -397,7 +396,6 @@ class VendorIsolationTests(unittest.TestCase):
             soco, _ = vendors.load()
             player = soco.SoCo("127.0.0.1", server.server_port)
             player._household_id = "Sonos_test"
-            registered = []
             ended = []
             servers = []
             for expired in (False, False, True):
@@ -413,12 +411,11 @@ class VendorIsolationTests(unittest.TestCase):
                         subscription._timestamp = 0.0
                     subscription.unsubscribe(strict=False)
                 ended.append(weakref.ref(subscription))
-                registered.append(atexit._ncallbacks())
                 del subscription
             gc.collect()
-            # The first one also loads modules that register something of their own.
-            assert len(set(registered)) == 1, registered
-            assert not any(ref() for ref in ended)
+            # What is registered for exit keeps its subscription alive.  Not counted with atexit._ncallbacks():
+            # Python 3.13 counts an unregistered place too, 3.14 does not.
+            assert not any(ref() for ref in ended), "a subscription is still held"
             assert not any("Event" in type(thread).__name__ for thread in threading.enumerate())
             assert [s.socket.fileno() for s in servers] == [-1] * 3, "a listening socket stayed open"
             server.shutdown()

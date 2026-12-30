@@ -33,6 +33,9 @@ python tools/build.py                     # build/SonosController-<version>.nvda
 ruff check globalPlugins tools sandbox    # ruff 0.14.5, settings in pyproject.toml
 ```
 
+The tests run with Python 3.13 before every push, as NVDA and the GitHub workflow (`Tests and build`) have it: each failed
+run there sends the owner an email. From 27 to 30 December 2026 sixteen did, over one test that passed on 3.14 only.
+
 `tools/build.py` takes the version from `manifest.ini`, so that file is the one place a release number lives. The
 version is the date of the build, year.month.day with the month and day in two digits (2026.12.04); every build of
 one day has that day's name and replaces the earlier one (the owner's rule of 2 December 2026, for every app). The
