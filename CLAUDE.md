@@ -11,6 +11,12 @@ The guide has the look every app's documentation shares (the owner, 25 November 
 `Windows\shared\README.md`, "Documentation pages"): `color-scheme: light dark`, so it follows Windows' light or dark
 theme, Verdana at 1.2rem, centered headings, and no color or background of its own.
 
+Its text does not repeat itself (the owner, 30 December 2026): no word comes back in every line of a list or twice in a
+sentence where it can be left out ("Space or Enter - Play.", "F2 - Rename."), and the keys the favorites, history and
+alarm lists share are written once, under Menus. README.md is as short as TikTok Live Reader's: what the add-on does, a
+link to the guide and the license. The link opens the guide as a page of GitHub Pages (main, the root folder);
+`.nojekyll` makes GitHub serve the files as they are, with nothing to build that could fail.
+
 ## Layout
 
 | Path | What it holds |
