@@ -55,6 +55,32 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(self.controller.selected, "t")
         self.assertEqual(self.target.volume, 31)
 
+    def test_a_stream_that_arrives_stopped_is_started_there(self):
+        # A station by HTTPS stopped in the new room, and in both of them nothing played (the owner's speakers).
+        for obeys in (True, False):
+            self.setUp()
+            unjoin = self.source.unjoin
+
+            def stopped(unjoin=unjoin):
+                unjoin()
+                self.target.state = "STOPPED"
+
+            def play(obeys=obeys):
+                self.calls.append("play")
+                if obeys:
+                    self.target.state = "PLAYING"
+
+            self.source.unjoin = stopped
+            self.target.play = play
+            with self.subTest(obeys=obeys):
+                if obeys:
+                    self.assertIn("transferred", self.transfer().commit())
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "could not be confirmed"):
+                        self.transfer().commit()
+                self.assertEqual(self.calls, ["join", "source unjoin", "play"])
+                self.assertEqual(self.target.volume, 31)
+
     def test_cancel_before_commit(self):
         transfer = self.transfer()
         self.canceled = True

@@ -100,7 +100,7 @@ class Transfer:
                            lambda: self.source.uid not in member_ids(target.group))
                     moved = True
                     self.controller.select(target.group)
-                    wait_for(never, target, lambda: transport_state(target) in PLAYING, lambda player: None)
+                    self._carry_on(target)
                     return _("Audio transferred to {room}.").format(room=target.player_name)
         except Exception as error:
             failure = error
@@ -121,6 +121,24 @@ class Transfer:
             return _("Transfer canceled.")
         raise RuntimeError(_(
             "Transfer could not be confirmed. Check playback and grouping in the Sonos app.")) from failure
+
+    @staticmethod
+    def _carry_on(target):
+        """See that the music goes on in ``target``.
+
+        A stream that cannot be entered in the middle, as a station by HTTPS or
+        one converted here, arrives stopped: it is started there, once.
+        """
+        def playing():
+            return transport_state(target) in PLAYING
+
+        def as_it_is(player):
+            pass
+
+        try:
+            wait_for(never, target, playing, as_it_is, 1.5)
+        except RuntimeError:
+            change(never, target.play, target, playing, as_it_is)
 
     def _undo(self, target, joined, leaving):
         """Leave the target on its own and silent, as it was; True when it has the music after all.

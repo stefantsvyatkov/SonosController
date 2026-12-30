@@ -26,8 +26,8 @@ def _transient(error):
             or "Timeout" in type(error).__name__ or "ConnectionError" in type(error).__name__)
 
 
-def wait_for(canceled, player, condition, poll=refresh):
-    deadline = time.monotonic() + 6
+def wait_for(canceled, player, condition, poll=refresh, seconds=6):
+    deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if canceled():
             return False

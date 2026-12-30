@@ -228,7 +228,10 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   volume, except where either of them is at fixed output, which reports 100 percent. While one of them does not say
   whether it is, nothing is moved: the music could start in the target at the louder volume it was left at. Only an error
   of the room's own (`error_code`) means it has no such output; a broken answer says nothing (Fable and Astra, 30 December
-  2026).
+  2026). A stream that cannot be entered in the middle, a station by HTTPS or one converted here, arrives in the target
+  stopped, and once nothing played in either room (the owner's speakers, the same day): `Transfer._carry_on` starts it there.
+- Two speakers changed within a fraction of a second can bring a deleted alarm back or give two new ones the same number,
+  since they pass the list on to each other. It took keys with no pause at all; 0.3 seconds between them was enough.
 - Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
   alarm's room offer only the selected room's own household (`Controller.household`).
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
