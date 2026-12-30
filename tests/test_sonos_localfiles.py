@@ -242,6 +242,22 @@ class LocalFileTests(unittest.TestCase):
         with patch.object(localfiles.os.path, "getsize", side_effect=AssertionError("the walk went on")):
             self.assertEqual(audio_files(self.root, False, lambda: next(asked)), [])
 
+    def test_a_large_folder_can_be_left_while_its_files_get_addresses(self):
+        for number in range(5):
+            (self.root / f"{number}.mp3").write_bytes(b"audio")
+        room, left = Room("Living Room"), []
+        room.queue = [track("x-file-cifs://home/before.mp3")]
+        real = localfiles.new_route
+
+        def leaving(name):
+            left.append(name)
+            return real(name)
+
+        with patch.object(localfiles, "new_route", leaving):
+            self.assertEqual(self.local().play(room, {"path": str(self.root)}, lambda: len(left) >= 2), "")
+        self.assertEqual(len(left), 2)
+        self.assertEqual(len(room.queue), 1)
+
     def test_http_get_head_ranges_and_scope(self):
         server = AudioServer("127.0.0.1")
         self.addCleanup(server.close)

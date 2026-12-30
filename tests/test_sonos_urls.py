@@ -41,6 +41,17 @@ class Player:
         return {'current_transport_state': self.state}
 
 class UrlTests(unittest.TestCase):
+    def test_another_source_is_seen_before_the_end_of_the_conversion(self):
+        # The speaker left for another station, FFmpeg ended with an error, and the next attempt took it back.
+        player = Player()
+
+        def leave(uri, **kwargs):
+            player.uri = 'x-rincon-mp3radio://example.com/chosen-on-the-phone'
+        player.play_uri = leave
+        with self.assertRaises(urls.SourceChanged):
+            urls._confirmed_start(player, 'http://192.0.2.9:9000/x.mp3', '', lambda: False, lambda msg: None,
+                                  lambda: True)
+
     def setUp(self):
         # Names are never looked up here: only what is written as an address is at home.
         def lookup(host, port):

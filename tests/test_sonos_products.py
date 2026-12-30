@@ -163,9 +163,11 @@ class Rooms(unittest.TestCase):
         # and once the music started there at the louder volume that room was left at.
         study = self.house.find("Study")
         study._values["volume"] = 60
-        for source in ("Hi-Fi", "Kitchen"):
-            with self.subTest(source=source):
-                self.house.fail("get fixed_volume", TimeoutError("no answer"))
+        # A connection that breaks in the middle of the answer is no answer either.
+        for source, error in (("Hi-Fi", TimeoutError("no answer")), ("Kitchen", TimeoutError("no answer")),
+                              ("Hi-Fi", OSError("Connection broken: IncompleteRead"))):
+            with self.subTest(source=source, error=error):
+                self.house.fail("get fixed_volume", error)
                 self.transfer(source, "Study", "The speaker did not answer. Try again.")
                 self.assertEqual(study._values["volume"], 60)
                 self.assertNotEqual(study.playback.state, "PLAYING")

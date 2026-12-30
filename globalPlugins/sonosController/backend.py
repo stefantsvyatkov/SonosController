@@ -268,11 +268,13 @@ class Controller:
 
     @staticmethod
     def fixed(room):
-        """Whether ``room`` is at fixed output; None when it did not answer."""
+        """Whether ``room`` is at fixed output; None when there is no clear answer."""
         try:
             return bool(room.fixed_volume)
         except Exception as error:
-            return None if transient(error) else False
+            # Only an error from the room itself says that it has no such output.
+            refused = getattr(error, "error_code", None) and not transient(error)
+            return False if refused else None
 
     def fixed_rooms(self, group):
         return [room.player_name for room in self.members(group) if self.fixed(room)]

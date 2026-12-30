@@ -86,7 +86,7 @@ li {
 
 <p>Press NVDA+Shift+Control+S again to turn off the layer, even when a menu is open. Pressing a key that is not assigned to Sonos also turns off the layer and performs the usual action of that key.</p>
 
-<p>Enter, Delete, F2, and N are reserved for menus. When they have no function, they do nothing and the layer stays on. In a dialog, the keys work as usual.</p>
+<p>Enter, Delete, F2, and N are reserved for menus. Where they have no assigned action, the layer ignores them and stays on. In a dialog, the keys work as usual.</p>
 
 <p>Some commands depend on what is playing. For example, you may be unable to skip tracks or seek within a radio stream. The add-on announces when a command is unavailable.</p>
 
@@ -151,7 +151,7 @@ li {
 
 <ul>
 <li>Left Arrow and Right Arrow - Select the destination.</li>
-<li>Space or Enter - Transfer playback and select the destination room. The destination room takes the volume of the original room unless either room uses fixed line output.</li>
+<li>Space or Enter - Transfer playback and select the destination room. Its volume is set to match the original room unless either room uses fixed line output.</li>
 <li>Up Arrow, Down Arrow, Page Up, and Page Down - Adjust the volume of the original room before transferring playback.</li>
 </ul>
 
@@ -193,7 +193,7 @@ li {
 
 <ul>
 <li>Up Arrow and Down Arrow - Browse the settings.</li>
-<li>Left Arrow and Right Arrow - Decrease or increase a value, or turn a setting off or on.</li>
+<li>Left Arrow and Right Arrow - Decrease or increase a numeric value, switch between options, or toggle a setting on or off.</li>
 <li>Page Up and Page Down - Increase or decrease a numeric value by 5.</li>
 </ul>
 
@@ -250,7 +250,7 @@ li {
 <li>A stereo pair is treated as one room. The same applies to a soundbar with surround speakers or a subwoofer.</li>
 <li>If a speaker is asleep or disconnected, it may be missing from the list. Once it is available, turn the layer off and on again. You can also do this after adding a speaker.</li>
 <li>If you have separate Sonos systems on the same network, you can control rooms in either system. Grouping, transfers, and alarm room selection are limited to rooms in the same system.</li>
-<li>Pressing Escape during grouping, splitting, or a transfer may leave some changes in place. The add-on announces the outcome.</li>
+<li>If you press Escape while grouping rooms, splitting a group, or transferring playback, some changes may remain in effect. The add-on announces the outcome.</li>
 <li>Local favorites and playback history are stored in your NVDA configuration folder and survive add-on updates. File and folder entries refer to their original locations. If you move or rename a file or folder, add it again.</li>
 <li>Local files, streams converted with FFmpeg, and saving an album or playlist from the Sonos queue with Shift+F require incoming connections from your speakers. If Windows Firewall prompts you, allow NVDA to communicate on private networks.</li>
 <li>Sonos controls are unavailable on secure screens, including the Windows sign-in screen.</li>

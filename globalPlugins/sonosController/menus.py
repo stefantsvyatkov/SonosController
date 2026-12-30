@@ -580,4 +580,9 @@ class AlarmMenu:
             self.reload()
         except Exception:
             log.debug("Alarms could not be read again", exc_info=True)
-        return _("Alarm deleted. {entry}").format(entry=self.describe())
+        try:
+            return _("Alarm deleted. {entry}").format(entry=self.describe())
+        except Exception:
+            # The name of the next alarm's room can take a request too.
+            log.debug("The next alarm could not be described", exc_info=True)
+            return _("Alarm deleted.")

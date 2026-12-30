@@ -16,6 +16,7 @@ class TransferTests(unittest.TestCase):
         self.target.state = "PAUSED_PLAYBACK"
         self.source.volume = 31
         self.target.volume = 13
+        self.source.fixed_volume = self.target.fixed_volume = False
         self.source.all_zones = self.target.all_zones = [self.source, self.target]
         Group(self.source)
         Group(self.target)

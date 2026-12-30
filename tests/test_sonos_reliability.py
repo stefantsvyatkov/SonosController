@@ -501,6 +501,20 @@ class AlarmListUnread(ReliabilityTest):
         self.assertRegex(self.press("kb:space")[-1], r"^08:00, Living Room, off")
         self.assertEqual(list(self.house.alarms), self.ids[1:])
 
+    def test_an_alarm_is_deleted_also_when_the_next_one_cannot_be_named(self):
+        self.session.responder.message_answer = self.session.wx.YES
+        menu = sys.modules[self.session.package.__name__ + ".menus"].AlarmMenu
+        real = menu.describe
+
+        def describe(alarms):
+            if len(alarms.items) == 1:
+                raise TimeoutError("no answer")
+            return real(alarms)
+
+        with patch.object(menu, "describe", describe):
+            self.assertEqual(self.press("kb:delete")[-1], "Alarm deleted.")
+        self.assertEqual(list(self.house.alarms), self.ids[1:])
+
     def test_a_saved_alarm_is_said_to_be_saved(self):
         def later(dialog):
             dialog.controls["timeHour"].SetSelection(9)

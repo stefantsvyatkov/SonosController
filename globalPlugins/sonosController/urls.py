@@ -353,12 +353,13 @@ def _confirmed_start(player, uri, meta, canceled, progress, abort=None):
     while time.monotonic() < deadline:
         if canceled():
             raise Canceled()
-        if abort is not None and abort():
-            raise RuntimeError(_("Local audio fallback failed."))
         try:
             state = player.get_current_transport_info()
+            # Before the end of the conversion, which another source may have caused.
             if not matches():
                 raise SourceChanged(_("Playback source changed."))
+            if abort is not None and abort():
+                raise RuntimeError(_("Local audio fallback failed."))
             status = state.get("current_transport_status", "OK")
             current = state.get("current_transport_state")
             if status not in ("", "OK", None):

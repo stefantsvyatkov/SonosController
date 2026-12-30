@@ -178,12 +178,14 @@ class AudioServer:
                 self.shares = [other for other in self.shares if other is not share] + [share]
             return share
 
-    def prepare(self, entry, paths):
+    def prepare(self, entry, paths, canceled=lambda: False):
         """Give ``paths`` addresses; returns the share, not yet served, and an address and type for each."""
         share = Share(entry)
         address, port = self.server.server_address
         served = []
         for path in paths:
+            if canceled():
+                break
             filename = os.path.realpath(path)
             mime = MIME.get(os.path.splitext(filename)[1].lower())
             if mime is None or not os.path.isfile(filename):
@@ -274,7 +276,9 @@ class LocalFiles:
             return ""
         player = player.group.coordinator
         server = self.server_for(player)
-        share, served = server.prepare(entry, paths)
+        share, served = server.prepare(entry, paths, canceled)
+        if canceled():
+            return ""
         items = [DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
                                 resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
                  for path, (url, mime) in zip(paths, served)]

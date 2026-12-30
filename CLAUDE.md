@@ -226,7 +226,9 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
   the source starts to leave, and the target's old volume comes back only once the target is certainly on its own and
   silent (`Transfer._undo`); a target somebody else has put in another group is left there. The target takes the source's
   volume, except where either of them is at fixed output, which reports 100 percent. While one of them does not say
-  whether it is, nothing is moved: the music could start in the target at the louder volume it was left at.
+  whether it is, nothing is moved: the music could start in the target at the louder volume it was left at. Only an error
+  of the room's own (`error_code`) means it has no such output; a broken answer says nothing (Fable and Astra, 30 December
+  2026).
 - Two Sonos systems can share a network (S1 beside S2). Left and Right reach every room, but grouping, transfer and an
   alarm's room offer only the selected room's own household (`Controller.household`).
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
