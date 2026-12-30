@@ -1,6 +1,6 @@
 # Sonos Controller - developer notes
 
-An NVDA global plugin (NVDA 2026.2+, Python 3.13) that controls Sonos speakers on the local network from a
+An NVDA global plugin (NVDA 2026.1.1+, Python 3.13) that controls Sonos speakers on the local network from a
 persistent keyboard layer. The user guide is `doc/en/readme.html`; it is written by hand and holds only what users
 need. Everything about building and testing is here.
 
@@ -430,7 +430,11 @@ Every scenario also fails if NVDA logged an error or left a crash dump; the agen
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.
 
 Tests with NVDA use the newest stable release (the owner, 30 December 2026: 2026.3.3), checked at
-<https://github.com/nvaccess/nvda/releases> before a round; the default of `-Nvda` in `Run-Sandbox.ps1` follows it.
+<https://github.com/nvaccess/nvda/releases> before a round; the default of `-Nvda` in `Run-Sandbox.ps1` follows it. Before a build that is to be published, all nine
+scenarios also run in the oldest NVDA the add-on is for, 2026.1.1, and in no version between the two (the owner, the same
+day). Both passed on 30 December 2026 with the same words. In 2026.1.1 `library` and `media` report errors in NVDA's log
+(`getSpeechSequenceWithLangs`, 'NoneType' object has no attribute 'replace') when text is typed: NVDA's own fault with a
+voice that names no language, as speechLog's does not, gone in 2026.2; no line of the add-on is in them.
 NVDA carries only some of Python's standard modules, and an older one fewer: 2026.1.1 has no `secrets`, `multiprocessing`
 and `unittest.mock`, which 2026.2 and 2026.3.3 have. `import secrets` alone kept the add-on from loading there until 30
 December 2026; `test_nothing_needs_a_module_the_oldest_nvda_lacks` guards it, since the sandbox replaces SoCo and would

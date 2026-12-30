@@ -8,7 +8,7 @@ See the [user guide](doc/en/readme.html) for the full list of commands and suppo
 
 ## Requirements
 
-- NVDA 2026.2 or later.
+- NVDA 2026.1.1 or later.
 - Sonos speakers on the same local network as your computer, with local control available.
 - FFmpeg is optional. If a stream requires conversion, the add-on can download it with your permission.
 
