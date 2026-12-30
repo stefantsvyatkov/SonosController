@@ -427,9 +427,11 @@ Every scenario also fails if NVDA logged an error or left a crash dump; the agen
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.
 
 Tests with NVDA use the newest stable release (the owner, 30 December 2026: 2026.3.3), checked at
-<https://github.com/nvaccess/nvda/releases> before a round; the default of `-Nvda` in `Run-Sandbox.ps1` follows it. The
-minimum in `manifest.ini`, 2026.2, was the newest stable release when the add-on was imported (17 September 2026); no
-technical reason for it is known: 2026.1 has the same Python 3.13 and add-on API, but the add-on was never run in it.
+<https://github.com/nvaccess/nvda/releases> before a round; the default of `-Nvda` in `Run-Sandbox.ps1` follows it.
+NVDA carries only some of Python's standard modules, and an older one fewer: 2026.1.1 has no `secrets`, `multiprocessing`
+and `unittest.mock`, which 2026.2 and 2026.3.3 have. `import secrets` alone kept the add-on from loading there until 30
+December 2026; `test_nothing_needs_a_module_the_oldest_nvda_lacks` guards it, since the sandbox replaces SoCo and would
+not see it in the libraries. An installer holds two `library.zip`: NVDA's own is the one beside `nvda.exe`.
 
 Staged by hand: `artifacts\sandbox\nvda\nvda_<version>.exe`, one installer per NVDA version, and the portable Python
 for the driver in `.tools\python313`.

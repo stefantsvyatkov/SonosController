@@ -17,12 +17,32 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "globalPlugins" / "sonosController"
 NVDA_LIBRARY = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "NVDA" / "library.zip"
+#: Standard modules NVDA 2026.3.3 carries and 2026.1.1, the oldest one the add-on is for, does
+#: not (compared from the two installers' library.zip on 30 December 2026).
+NOT_IN_OLDEST_NVDA = {"multiprocessing", "secrets", "unittest.mock"}
 
 
 def _catches_import_error(handler):
     names = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
     return any(name is None or getattr(name, "id", None) in ("ImportError", "ModuleNotFoundError", "Exception")
                for name in names)
+
+
+def unguarded_imports():
+    """Every import the add-on cannot do without: ``(where, module)``."""
+    for path in PLUGIN.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        guarded = [range(node.body[0].lineno, node.body[-1].end_lineno + 1) for node in ast.walk(tree)
+                   if isinstance(node, ast.Try) and any(map(_catches_import_error, node.handlers))]
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+                names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+            else:
+                continue
+            if not any(node.lineno in lines for lines in guarded):
+                yield from ((f"{path.relative_to(PLUGIN)}:{node.lineno}", name) for name in names)
 
 
 def run_isolated(code):
@@ -451,23 +471,17 @@ class VendorIsolationTests(unittest.TestCase):
                        for name in library.namelist() if name.endswith(".pyc")}
         present |= {path.name.split(".")[0] for path in NVDA_LIBRARY.parent.glob("*.pyd")}
         present |= set(sys.builtin_module_names) | {"collections.abc", "os.path"}
-        missing = []
-        for path in PLUGIN.rglob("*.py"):
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-            guarded = [range(node.body[0].lineno, node.body[-1].end_lineno + 1) for node in ast.walk(tree)
-                       if isinstance(node, ast.Try) and any(map(_catches_import_error, node.handlers))]
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-                    names = [node.module]
-                else:
-                    continue
-                missing.extend(
-                    f"{path.relative_to(PLUGIN)}:{node.lineno} {name}" for name in names
-                    if name.split(".")[0] in sys.stdlib_module_names and name not in present
-                    and not any(node.lineno in lines for lines in guarded))
+        # A name imported from a module may be a module itself, which only its parent's list shows.
+        missing = [f"{where} {name}" for where, name in unguarded_imports()
+                   if name.split(".")[0] in sys.stdlib_module_names and name not in present
+                   and name.rpartition(".")[0] not in present]
         self.assertEqual(missing, [])
+
+    def test_nothing_needs_a_module_the_oldest_nvda_lacks(self):
+        """``import secrets`` alone kept the add-on from loading in NVDA 2026.1.1 (30 December 2026)."""
+        found = [f"{where} {name}" for where, name in unguarded_imports()
+                 if any(name == lacking or name.startswith(lacking + ".") for lacking in NOT_IN_OLDEST_NVDA)]
+        self.assertEqual(found, [])
 
     def test_generated_tree_is_current_and_contains_no_native_extensions(self):
         result = subprocess.run(

@@ -1,6 +1,7 @@
 """What the local files and the FFmpeg relay share: serving audio from this computer."""
 
-import secrets
+import base64
+import os
 import socket
 import threading
 from http.server import ThreadingHTTPServer
@@ -21,8 +22,13 @@ def local_address(player):
 
 
 def new_route(name):
-    """An address path nobody can guess, ending in ``name``."""
-    return ROUTE + secrets.token_urlsafe(24) + "/" + quote(name, safe="")
+    """An address path nobody can guess, ending in ``name``.
+
+    The token is what ``secrets.token_urlsafe(24)`` gives; NVDA 2026.1 does not
+    carry that module, and the add-on would not load there.
+    """
+    token = base64.urlsafe_b64encode(os.urandom(24)).decode("ascii")
+    return ROUTE + token + "/" + quote(name, safe="")
 
 
 def served_here(uri):
