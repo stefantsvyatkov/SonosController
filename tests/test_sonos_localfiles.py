@@ -292,6 +292,15 @@ class PlaybackTests(unittest.TestCase):
         mode.move(1)
         self.assertEqual(mode.adjust(1), "Crossfade, on")
 
+    def test_left_and_right_go_round(self):
+        p, c = self.player()
+        mode = PlaybackSettings(c)
+        self.assertEqual([mode.adjust(1) for _ in range(2)], ["Shuffle, off", "Shuffle, on"])
+        mode.move(1)
+        self.assertEqual([mode.adjust(1) for _ in range(3)], ["Repeat, one", "Repeat, off", "Repeat, all"])
+        self.assertEqual([mode.adjust(-1) for _ in range(3)], ["Repeat, off", "Repeat, one", "Repeat, all"])
+        self.assertEqual([mode.adjust(5), mode.adjust(5)], ["Repeat, one", "Repeat, one"])
+
     def test_source_change_rejects_write(self):
         p, c = self.player()
         mode = PlaybackSettings(c)

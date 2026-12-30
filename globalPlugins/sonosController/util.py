@@ -12,6 +12,19 @@ PLAYING = ("PLAYING", "TRANSITIONING")
 PAGE_STEP = 5
 
 
+def around(value, delta, low, high):
+    """A choice ``delta`` places on, where one step past an end comes round to the other.
+
+    For choices only (on and off, repeat, the timer's minutes), never for a
+    level: one press of Left at 0 would put a speaker at full volume.  A page
+    stops at the end, which makes it the quick way there.
+    """
+    target = value + delta
+    if abs(delta) == 1 and not low <= target <= high:
+        return low if target > high else high
+    return max(low, min(high, target))
+
+
 def valid_url(text):
     """True for a plain HTTP or HTTPS address with no embedded credentials."""
     text = str(text or "").strip()

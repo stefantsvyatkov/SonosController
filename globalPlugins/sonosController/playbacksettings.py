@@ -3,6 +3,7 @@
 import time
 
 from .i18n import _
+from .util import around
 
 
 class PlaybackSettings:
@@ -43,7 +44,7 @@ class PlaybackSettings:
         self.check_source()
         key, label, maximum = self.options[self.index]
         old = self.read()
-        value = max(0, min(maximum, old + delta))
+        value = around(old, delta, 0, maximum)
         if value != old:
             setattr(self.player, key, (False, True, "ONE")[value] if key == "repeat" else bool(value))
             for delay in (0, 0.2, 0.4):

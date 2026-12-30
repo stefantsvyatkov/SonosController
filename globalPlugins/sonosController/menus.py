@@ -9,7 +9,7 @@ from .i18n import _
 from .library import key
 from .media import spoken
 from .playback import select_and_play, selected_uri, source_identity
-from .util import valid_url
+from .util import around, valid_url
 from . import vendors
 
 log = logging.getLogger(__name__)
@@ -371,11 +371,11 @@ class SleepTimer:
 
     def adjust(self, delta):
         if self.row:
-            self.custom = max(1, min(90, self.custom + delta))
+            self.custom = around(self.custom, delta, 1, 90)
             if self.custom == 1:
                 return _("1 minute")
             return _("{minutes} minutes").format(minutes=self.custom)
-        self.index = max(0, min(len(self.values) - 1, self.index + delta))
+        self.index = around(self.index, delta, 0, len(self.values) - 1)
         return self.describe()
 
     def apply(self):

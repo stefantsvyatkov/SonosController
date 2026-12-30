@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import logging
 
 from .i18n import _
+from .util import around
 
 
 @dataclass(frozen=True)
@@ -192,7 +193,10 @@ class Settings:
         current = self.value()
         if current is None:
             raise RuntimeError(_("This setting is no longer available. Reopen settings."))
-        value = max(option.low, min(option.high, current + delta))
+        if option.kind in ("switch", "surroundMode"):
+            value = around(current, delta, option.low, option.high)
+        else:
+            value = max(option.low, min(option.high, current + delta))
         if value == current:
             return self.describe(context=False)
         # Whatever happens to the request, the old value is no longer certain.

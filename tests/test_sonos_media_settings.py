@@ -122,6 +122,25 @@ class SettingsTests(unittest.TestCase):
         settings.adjust(1)
         self.assertTrue(p.loudness)
 
+    def test_a_switch_goes_round_and_every_level_stops(self):
+        """Left at 0 must never put a speaker at 100 percent (the owner's poll, 30 December 2026)."""
+        p = Player("a", "Room")
+        Group(p)
+        p.bass, p.treble, p.loudness, p.status_light, p.buttons_enabled = 10, -10, True, False, True
+        p.volume, p.balance = 0, (100, 0)
+        settings = Settings(backend.Controller(lambda **kw: [p], selected=p.uid))
+        at = {option.key: index for index, (_room, option) in enumerate(settings.items)}
+        for key, delta, expected in (("bass", 1, 10), ("treble", -1, -10), ("volume", -1, 0), ("balance", -1, (100, 0)),
+                                     ("loudness", 1, False), ("status_light", -1, True)):
+            settings.index = at[key]
+            settings.adjust(delta)
+            self.assertEqual(getattr(p, key), expected, key)
+        settings.index = at["volume"]
+        p.volume = 100
+        settings.values.clear()
+        settings.adjust(1)
+        self.assertEqual(p.volume, 100)
+
     def test_unsupported_settings_not_listed(self):
         p = Player("a", "Room")
         Group(p)

@@ -88,15 +88,22 @@ class MenuTests(unittest.TestCase):
         self.player.get_sleep_timer = lambda: 118
         self.assertEqual(SleepTimer(self.controller).describe(), "Custom, 2 minutes.")
 
-    def test_timer_values_are_bounded_to_ninety_minutes(self):
+    def test_timer_values_go_round_and_a_page_stops_at_ninety_minutes(self):
+        """Left and Right come round to the other end; the owner, 30 December 2026."""
         self.player.get_sleep_timer = lambda: None
         menu = SleepTimer(self.controller)
-        for _ in range(30):
-            menu.adjust(1)
+        self.assertEqual(menu.adjust(-1), "90 minutes")
+        self.assertEqual(menu.adjust(1), "Timer off")
+        self.assertEqual([menu.adjust(1) for _ in range(19)][-2:], ["90 minutes", "Timer off"])
+        for _ in range(5):
+            menu.adjust(5)
         self.assertEqual(menu.describe(), "90 minutes")
         menu.move(1)
-        for _ in range(100):
-            menu.adjust(1)
+        self.assertEqual([menu.adjust(-1) for _ in range(5)][-2:], ["1 minute", "90 minutes"])
+        self.assertEqual(menu.adjust(1), "1 minute")
+        self.assertEqual(menu.adjust(-5), "1 minute")
+        for _ in range(20):
+            menu.adjust(5)
         self.assertEqual(menu.describe(), "Custom, 90 minutes.")
 
     def test_elapsed_remaining_and_copy_guard(self):

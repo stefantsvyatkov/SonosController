@@ -4,7 +4,8 @@ An NVDA global plugin (NVDA 2026.2+, Python 3.13) that controls Sonos speakers o
 persistent keyboard layer. The user guide is `doc/en/readme.html`; it is written by hand and holds only what users
 need. Everything about building and testing is here.
 
-Its changelog names the version, so it changes together with `manifest.ini`.
+It has no changelog until the second public version (the owner, 30 December 2026). From then on the changelog names the
+version, so it changes together with `manifest.ini`.
 
 The guide has the look every app's documentation shares (the owner, 25 November 2026; BST Radio's
 `Windows\shared\README.md`, "Documentation pages"): `color-scheme: light dark`, so it follows Windows' light or dark
@@ -61,6 +62,9 @@ These came from use with a screen reader. Do not change them without asking.
 - Page Up and Page Down move 5 wherever Up and Down change a value, in the arrows' direction, the volume included.
   In the favorites and alarm lists they move five entries.
 - The alarm's hour and minute wrap (23 -> 00), page keys with them; the duration fields stop at their ends.
+- Left and Right go round where they choose: a setting that is on or off, the surround music mode, repeat, and both rows
+  of the sleep timer (`util.around`; the owner's poll, 30 December 2026). Every level stops at its ends, the room volume
+  above all: one press of Left at 0 would put a speaker at 100 percent. Page Up and Page Down stop at the ends too.
 - A new alarm repeats Once, and Once is first in the list.
 - The alarm's volume slider has no 0, 100 or value labels (the owner's poll answer, 10 November 2026): they are
   loose static texts, which NVDA read with the dialog as "Volume 0 100". The slider says its value when reached.
@@ -401,7 +405,8 @@ Scenarios:
 - `pagekeys` - Page Up and Page Down move five, in the arrows' direction, for the volume and in speaker settings.
 - `alarms` - editing and adding an alarm say nothing about the volume on opening, Up gives the next larger hour,
   the hours wrap, a new alarm repeats Once, a custom duration stops at its largest hour.
-- `settings` - the settings sweep, and the room named once rather than twice.
+- `settings` - the settings sweep, the room named once rather than twice, and Left and Right going round in a switch and
+  in the sleep timer.
 - `norooms` - an empty household is reported instead of hanging.
 - `groups` - G groups two rooms, Shift+G splits them and then says the room is not grouped, T moves the music.
 - `products` - with `-Household products`: all 22 rooms answer, the Arc Ultra on TV and its speech enhancement, a

@@ -471,10 +471,16 @@ def scenario_settings(run):
         if not run.press_and_hear("down", name, f"{name} is next in the list", timeout=4):
             break
     run.press_and_hear("up", r"Status light", "Up walks back up the list")
-    # A switch is already at one end, so Left turns it off and Right back on.
     run.press_and_hear("left", r"Status light, off", "Left turns a switch off")
     run.press_and_hear("right", r"Status light, on", "Right turns it back on")
+    # Choices go round (the owner, 30 December 2026).
+    run.press_and_hear("right", r"Status light, off", "Right once more goes round to off")
+    run.press_and_hear("left", r"Status light, on", "and Left goes round to on")
     run.press_and_hear("escape", r".", "Escape leaves the settings")
+    run.press_and_hear("s", r"^Sleep timer\. Timer off$", "S opens the sleep timer")
+    run.press_and_hear("left", r"^90 minutes$", "Left goes round to the longest time")
+    run.press_and_hear("right", r"^Timer off$", "and Right back to the first")
+    run.press_and_hear("escape", r".", "Escape leaves the timer")
 
 
 def scenario_norooms(run):
