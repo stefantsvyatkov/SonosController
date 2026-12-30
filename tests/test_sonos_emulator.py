@@ -50,6 +50,17 @@ class LayerBasics(EmulatorTest):
         self.assertEqual(up, "26 percent")
         self.assertEqual(down, "25 percent")
 
+    def test_seeking_moves_without_a_word(self):
+        session = self.layer()
+        session.select_room("Living Room")
+        playback = session.household.find("Living Room").playback
+        before = playback.position
+        self.assertEqual(session.press("kb:control+shift+rightArrow"), [])
+        self.assertEqual(playback.position, before + 10)
+        self.assertEqual(session.press("kb:control+shift+leftArrow"), [])
+        self.assertEqual(playback.position, before)
+        self.assertEqual(session.mode, "layer")
+
     def test_left_and_right_move_between_groups(self):
         session = self.layer()
         first = session.press("kb:rightArrow")[-1]

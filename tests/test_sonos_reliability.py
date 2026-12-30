@@ -351,13 +351,13 @@ class InterruptedRooms(ReliabilityTest):
         self.session.settle()
         self.assertEqual(self.session.speech.drain(), ["Sonos", "Playing rooms: Living Room, Office"])
 
-    def test_an_interrupted_ungrouping_is_said_as_one(self):
+    def test_an_interrupted_split_is_said_as_one(self):
         self.layer()
         for name in ("Kitchen", "Office"):
             self.house.find(name).join(self.house.find("Living Room"))
         self.interrupt("unjoin", lambda plugin: plugin.script_exit(None))
         self.assertCountEqual(self.press("kb:shift+g"), [
-            "Canceling... Sonos off.", "Ungrouping canceled. Some rooms may still be grouped."])
+            "Canceling... Sonos off.", "Splitting canceled. Some rooms may still be grouped."])
 
     def test_a_canceled_transfer_is_undone_and_said(self):
         self.layer()

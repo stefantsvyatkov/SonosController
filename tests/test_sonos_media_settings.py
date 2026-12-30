@@ -79,8 +79,8 @@ class MediaTests(unittest.TestCase):
         positions = []
         p.seek = lambda position: positions.append(position)
         c = backend.Controller(lambda **kw: [p], selected=p.uid)
-        c.execute("seekBack")
-        c.execute("seekForward")
+        # The jump is heard; the position is said only when E asks for it.
+        self.assertEqual([c.execute("seekBack"), c.execute("seekForward")], ["", ""])
         self.assertEqual(positions, ["0:00:00", "0:00:15"])
         p.actions = "Play"
         self.assertIn("unavailable", c.execute("seekForward"))

@@ -120,7 +120,7 @@ class Rooms(unittest.TestCase):
         bar = self.house.find("Living Room")
         self.assertEqual(self.house.find("Kitchen")._coordinator, bar.uid)
         self.assertEqual(self.session.press("kb:shift+g")[-1],
-                         "Rooms ungrouped. Living Room keeps playing.")
+                         "Group split. Living Room keeps playing.")
         # The soundbar keeps its rear speakers and subwoofer.
         self.assertEqual(sum(p._coordinator == bar.uid for p in self.house.players), 4)
         self.assertEqual(self.house.find("Kitchen").playback.state, "STOPPED")

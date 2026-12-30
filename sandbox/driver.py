@@ -329,6 +329,24 @@ def enter_layer(run):
     return run.hear(r"Sonos", "the selected room is announced", timeout=20)
 
 
+def quiet_seeking(run):
+    """Seeking moves the position without a word; E says it (the owner, 30 December 2026)."""
+    for _attempt in range(4):
+        if run.press_and_hear("right", r"^Living Room, ", "Right reaches the playing Living Room", timeout=2):
+            break
+        run.results.pop()
+    else:
+        run.check("Right reaches the playing Living Room", False)
+        return
+    before = run.press_and_hear("e", r"^Elapsed ", "E says the position")
+    run.mark = len(run.log.speech())
+    press("control+shift+right")
+    time.sleep(1.5)
+    run.check("seeking says nothing", not run.since_mark(), repr(run.since_mark()))
+    after = run.press_and_hear("e", r"^Elapsed ", "E says the new position")
+    run.check("and the position has moved", before and after and before != after, f"{before!r}, then {after!r}")
+
+
 def scenario_smoke(run):
     """The add-on loads in real NVDA, controls a room and switches off again."""
     if not run.wait_for_nvda():
@@ -348,6 +366,7 @@ def scenario_smoke(run):
     time.sleep(1.5)
     run.check("Enter, Delete, F2 and N say nothing in the layer", not run.since_mark(), repr(run.since_mark()))
     run.number("up", "and the layer is still on")
+    quiet_seeking(run)
     # An unrelated key leaves the layer and reaches Windows, which is what
     # makes the layer safe to leave on.
     run.press_and_hear(TOGGLE, r".", "the layer toggles off")
@@ -480,8 +499,8 @@ def scenario_groups(run):
     run.press_and_hear("right", r"selected", "Right reaches the next room")
     run.press_and_hear("space", r", selected", "Space selects it")
     run.press_and_hear("enter", r"^Playing rooms: ", "Enter groups the rooms")
-    run.press_and_hear("shift+g", r"^Rooms ungrouped\. Living Room keeps playing\.$",
-                       "Shift+G breaks the group up and names the room that plays on")
+    run.press_and_hear("shift+g", r"^Group split\. Living Room keeps playing\.$",
+                       "Shift+G splits the group and names the room that plays on")
     run.press_and_hear("shift+g", r"^Living Room is not grouped\.$",
                        "Shift+G on a room alone says so")
     run.press_and_hear("t", r"^Transfer from Living Room to ", "T offers a free room")

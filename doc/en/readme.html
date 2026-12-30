@@ -40,7 +40,7 @@ li {
 <li>Controlling playback, skipping tracks, and seeking 10 seconds forward or backward.</li>
 <li>Announcing what is playing, how much of a track has elapsed, and how much time remains.</li>
 <li>Checking the battery level of portable speakers.</li>
-<li>Grouping and ungrouping rooms and transferring playback between rooms.</li>
+<li>Grouping rooms, splitting groups, and transferring playback between rooms.</li>
 <li>Playing Sonos Favorites, internet audio streams, and audio files stored on your computer.</li>
 <li>Saving Local favorites and keeping a playback history.</li>
 <li>Creating, editing, enabling, disabling, and deleting alarms.</li>
@@ -69,18 +69,18 @@ li {
 <li>E - Announce the elapsed track time.</li>
 <li>R - Announce the remaining track time.</li>
 <li>B - Announce the battery level and power source of each portable speaker in the selected room or group.</li>
-<li>F - Open Sonos Favorites and Local favorites.</li>
+<li>F - Sonos Favorites and Local favorites.</li>
 <li>Shift+F - Add what is playing to favorites.</li>
-<li>H - Open your playback history.</li>
+<li>H - Playback history.</li>
 <li>U - Play an internet radio stream or another audio URL.</li>
 <li>Control+F - Play an audio file or folder from your computer.</li>
 <li>G - Choose which rooms should play together.</li>
-<li>Shift+G - Ungroup the selected rooms immediately.</li>
+<li>Shift+G - Split the selected group immediately.</li>
 <li>T - Transfer playback to another room.</li>
-<li>A - Open alarms.</li>
-<li>S - Open the sleep timer.</li>
-<li>Control+S - Open speaker settings.</li>
-<li>Control+P - Open queue settings for shuffle, repeat, and crossfade.</li>
+<li>A - Alarms.</li>
+<li>S - Sleep timer.</li>
+<li>Control+S - Speaker settings.</li>
+<li>Control+P - Queue settings for shuffle, repeat, and crossfade.</li>
 <li>Escape - Close the current menu or, if no menu is open, turn off the layer.</li>
 </ul>
 
@@ -143,11 +143,11 @@ li {
 <li>Up Arrow, Down Arrow, Page Up, and Page Down - Adjust the volume as in the main layer.</li>
 </ul>
 
-<p>Press Shift+G in the main layer to ungroup the rooms without confirmation. If the group is playing, playback continues in the room that controls the group. The other rooms stop playing.</p>
+<p>Press Shift+G in the main layer to split the selected group without confirmation. If the group is playing, playback continues in the room that controls the group. The other rooms stop playing.</p>
 
 <h3>Transfer</h3>
 
-<p>Press T to transfer playback to another room. The current room must be playing on its own. Only rooms that are ungrouped and not playing are offered as destinations.</p>
+<p>Press T to transfer playback to another room. The current room must be playing on its own. Only rooms that are not in a group and not playing are offered as destinations.</p>
 
 <ul>
 <li>Left Arrow and Right Arrow - Select the destination.</li>
@@ -173,8 +173,6 @@ li {
 <p>New alarms are enabled by default and sound only once. To repeat an alarm on specific days, choose Selected days and use Space to check or uncheck each day.</p>
 
 <p>For the alarm sound, choose the Sonos chime, an audio URL, or a Sonos Favorite. For supported albums and playlists, you can also choose the play mode. An audio URL used for an alarm must be playable directly by the speaker.</p>
-
-<p>In the hour and minute fields, Up Arrow increases the value and Down Arrow decreases it. Page Up and Page Down change it by 5. The time wraps around at either end. The duration stops at its minimum and maximum values.</p>
 
 <p>Choose Save to apply your changes or press Escape to cancel.</p>
 
@@ -252,7 +250,7 @@ li {
 <li>A stereo pair is treated as one room. The same applies to a soundbar with surround speakers or a subwoofer.</li>
 <li>If a speaker is asleep or disconnected, it may be missing from the list. Once it is available, turn the layer off and on again. You can also do this after adding a speaker.</li>
 <li>If you have separate Sonos systems on the same network, you can control rooms in either system. Grouping, transfers, and alarm room selection are limited to rooms in the same system.</li>
-<li>Pressing Escape during grouping, ungrouping, or a transfer may leave some changes in place. The add-on announces the outcome.</li>
+<li>Pressing Escape during grouping, splitting, or a transfer may leave some changes in place. The add-on announces the outcome.</li>
 <li>Local favorites and playback history are stored in your NVDA configuration folder and survive add-on updates. File and folder entries refer to their original locations. If you move or rename a file or folder, add it again.</li>
 <li>Local files, streams converted with FFmpeg, and saving an album or playlist from the Sonos queue with Shift+F require incoming connections from your speakers. If Windows Firewall prompts you, allow NVDA to communicate on private networks.</li>
 <li>Sonos controls are unavailable on secure screens, including the Windows sign-in screen.</li>
@@ -269,7 +267,7 @@ li {
 
 <h2>Changelog</h2>
 
-<h3>Version 2026.12.28</h3>
+<h3>Version 2026.12.30</h3>
 
 <ol>
 <li>First public version.</li>

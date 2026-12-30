@@ -7,7 +7,7 @@ from .util import PLAYING
 
 # Spoken whenever a cancellation lands between two speaker requests.
 PARTIAL = _("Grouping canceled. Some changes may remain.")
-UNGROUPING_PARTIAL = _("Ungrouping canceled. Some rooms may still be grouped.")
+SPLIT_PARTIAL = _("Splitting canceled. Some rooms may still be grouped.")
 
 
 def member_ids(group):
@@ -73,20 +73,20 @@ def break_up(controller, canceled, began=lambda: None):
     try:
         for room in others:
             if canceled():
-                return UNGROUPING_PARTIAL if changed else ""
+                return SPLIT_PARTIAL if changed else ""
             changed = True
             began()
             if not change(canceled, room.unjoin, source,
                           lambda: room.uid not in member_ids(source.group)):
-                return UNGROUPING_PARTIAL
+                return SPLIT_PARTIAL
     except Exception as error:
         if changed:
-            raise RuntimeError(_("Could not ungroup the rooms. Some may still be grouped.")) from error
+            raise RuntimeError(_("Could not split the group. Some rooms may still be grouped.")) from error
         raise
     controller.select(source.group)
     if playing:
-        return _("Rooms ungrouped. {room} keeps playing.").format(room=source.player_name)
-    return _("Rooms ungrouped.")
+        return _("Group split. {room} keeps playing.").format(room=source.player_name)
+    return _("Group split.")
 
 
 class Grouping:

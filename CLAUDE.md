@@ -65,8 +65,13 @@ These came from use with a screen reader. Do not change them without asking.
 - The alarm's volume slider has no 0, 100 or value labels (the owner's poll answer, 10 November 2026): they are
   loose static texts, which NVDA read with the dialog as "Volume 0 100". The slider says its value when reached.
 - Grouping and transfer: Left and Right choose, Up and Down keep moving the volume.
-- Shift+G breaks up the selected group at once, without asking: the playing room (the coordinator) keeps
-  playing, the others stop and stand alone.
+- Shift+G splits the selected group at once, without asking: the playing room (the coordinator) keeps
+  playing, the others stop and stand alone. The word is "split" in every string and in the guide, never "ungroup",
+  which the owner's voice reads strangely (the owner's poll, 30 December 2026).
+- Seeking says nothing when it works: the jump is heard, and E says the position (the owner, 30 December 2026). The
+  place in a list after the name in F and H ("3 of 10") stays (the poll of the same day).
+- In the guide's list of shortcuts, a key that opens a menu is followed by the menu's name alone ("A - Alarms."),
+  without "Open" on every line (the owner, 30 December 2026).
 - F has two sections, Sonos favorites and Local favorites, switched with Left and Right; each keeps its place.
   Shift+F adds what the add-on is playing (a U address, a file or a folder) to Local favorites, and in the
   history the selected entry. What the Sonos app started goes to Sonos favorites, without asking: the station, or
@@ -101,7 +106,7 @@ These came from use with a screen reader. Do not change them without asking.
   Windows key, Control+Escape) ends that wait. Braille still follows the focus. Only the program that was in front when
   the dialog opened is a return: another one that comes in front is said, also in the middle of the return. Leaving the layer or unloading the add-on
   turns speech back on at once.
-- Escape while rooms are being grouped, ungrouped or moved still says how it ended, wherever the user is by then:
+- Escape while rooms are being grouped, split or moved still says how it ended, wherever the user is by then:
   some rooms may already have changed, or the result was already waiting to be said. "Canceling..." is said only once
   the first room is about to change (`began` in `grouping.py` and `transfer.py`).
 - Editing an alarm changes only what was edited. The dialog names the sound it recognizes, but unless another one is
@@ -391,14 +396,14 @@ The sandbox's network sits behind its own virtual switch, so SSDP never reaches 
 
 Scenarios:
 
-- `smoke` - the layer turns on and names a room, the arrows move the volume, play and track reporting answer, and a key
-  of the user's own (the agent's `gestures.ini`) turns the layer on and off.
+- `smoke` - the layer turns on and names a room, the arrows move the volume, play and track reporting answer, seeking
+  moves the position without a word, and a key of the user's own (the agent's `gestures.ini`) turns the layer on and off.
 - `pagekeys` - Page Up and Page Down move five, in the arrows' direction, for the volume and in speaker settings.
 - `alarms` - editing and adding an alarm say nothing about the volume on opening, Up gives the next larger hour,
   the hours wrap, a new alarm repeats Once, a custom duration stops at its largest hour.
 - `settings` - the settings sweep, and the room named once rather than twice.
 - `norooms` - an empty household is reported instead of hanging.
-- `groups` - G groups two rooms, Shift+G breaks them up and then says the room is not grouped, T moves the music.
+- `groups` - G groups two rooms, Shift+G splits them and then says the room is not grouped, T moves the music.
 - `products` - with `-Household products`: all 22 rooms answer, the Arc Ultra on TV and its speech enhancement, a
   Move 2's battery, a Port at fixed output.
 - `library` - F's two sections, a Sonos favorite renamed and removed, another played, Shift+F knowing it is one,

@@ -148,14 +148,14 @@ class Controller:
                     or position is None or not duration):
                 return _("Seeking unavailable.")
             target = max(0, min(duration - 1, position + (10 if action == "seekForward" else -10)))
-            stamp = timestamp(target)
             try:
-                player.seek(position=stamp)
+                player.seek(position=timestamp(target))
             except Exception as error:
                 if str(getattr(error, "error_code", "")) in REJECTED_CODES:
                     return _("Seeking unavailable.")
                 raise
-            return _("Position {time}").format(time=stamp)
+            # The jump is heard in the music; E says the position to whoever wants it.
+            return ""
         if action == "battery":
             reports = []
             unread = False
