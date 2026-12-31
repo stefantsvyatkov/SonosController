@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 from .grouping import member_ids
 from .i18n import _
+from .leveling import Leveling
+from .mp3gain import adjusted
 from .serving import Server, local_address, new_route
 from .util import PLAYING, transient
 from . import vendors
@@ -27,6 +29,10 @@ START_CHECKS = 24
 STOPPED_CHECKS = 8
 #: Tracks per request when a queue is looked through.
 QUEUE_PAGE = 100
+#: How many of the following tracks are normalized while one plays.
+AHEAD = 2
+#: How long the first one may take before playback starts without waiting for it.
+FIRST_SECONDS = 6
 
 MIME = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".wav": "audio/wav",
         ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "application/ogg",
@@ -106,8 +112,15 @@ class Share:
 
     def __init__(self, entry):
         self.entry = entry
+        #: By the path of its address: the file, its type, and whether a FLAC is made of it.
         self.files = {}
+        #: The same paths in the order the speaker plays them, as far as it is known.
+        self.order = []
         self.requested = set()
+        #: How much the level of each MP3 is changed, as it was when its start was last sent.
+        self.steps = {}
+        #: Which file was sent for each that a FLAC is made of: the FLAC, or the file itself.
+        self.sent = {}
 
     def was_requested(self):
         """Whether a speaker has fetched any of them.
@@ -119,7 +132,8 @@ class Share:
 
 
 class AudioServer:
-    def __init__(self, address):
+    def __init__(self, address, leveling=None):
+        self.leveling = leveling or Leveling(False)
         self.shares = []
         self.lock = threading.Lock()
         owner = self
@@ -139,8 +153,8 @@ class AudioServer:
                 if share is None:
                     self.send_error(404)
                     return
-                filename, mime = share.files[route]
                 try:
+                    filename, mime = owner.source(share, route, self.headers.get("Range") or "bytes=0-")
                     file = open(filename, "rb")
                 except OSError:
                     self.send_error(404)
@@ -165,18 +179,69 @@ class AudioServer:
                     self.end_headers()
                     if body:
                         share.requested.add(route)
-                        file.seek(start)
-                        left = end - start + 1
+                        owner.prepare_next(share, route)
                         try:
-                            while left > 0:
-                                data = file.read(min(left, 65536))
-                                if not data:
-                                    break
+                            for data in owner.content(share, route, file, start, end):
                                 self.wfile.write(data)
-                                left -= len(data)
                         except (OSError, ConnectionError):
                             pass
         self.server = Server(address, Handler, "SonosAudioHTTP")
+
+    def source(self, share, route, wanted):
+        """The file to send for ``route``, and its type; ``wanted`` is the range asked for."""
+        filename, mime, made = share.files[route]
+        if not made:
+            return filename, mime
+        # Decided as the song begins: its later parts must be of the same file.
+        begins = wanted.strip().startswith("bytes=0-")
+        sent = share.sent.get(route)
+        if begins or sent is None or not os.path.isfile(sent):
+            converted = self.leveling.converted(filename)
+            if converted is None and not begins and sent not in (None, filename):
+                raise FileNotFoundError(sent)
+            sent = share.sent[route] = converted or filename
+        elif sent != filename:
+            self.leveling.used(sent)
+        return sent, MIME[os.path.splitext(sent)[1].lower()]
+
+    def content(self, share, route, file, start, end):
+        """The bytes of a file from ``start`` to ``end``, an MP3 at the level it is normalized to."""
+        filename, mime, _made = share.files[route]
+        # One level for the whole song, also when the speaker asks for it in parts.
+        begins = start == 0 or route not in share.steps
+        if mime == "audio/mpeg" and (self.leveling.adjusts(filename) if begins else share.steps[route]):
+            def steps():
+                if begins:
+                    share.steps[route] = self.leveling.steps(filename)
+                return share.steps[route]
+
+            yield from adjusted(file, start, end, steps)
+            return
+        if begins:
+            share.steps[route] = 0
+        file.seek(start)
+        left = end - start + 1
+        while left > 0:
+            data = file.read(min(left, 65536))
+            if not data:
+                return
+            yield data
+            left -= len(data)
+
+    def prepare_next(self, share, route):
+        """Normalize what plays after ``route``, so that the speaker does not wait for it."""
+        if not self.leveling.on or route not in share.order:
+            return
+        after = share.order.index(route) + 1
+        for following in share.order[after:after + AHEAD]:
+            self.begin(share, following)
+
+    def begin(self, share, route):
+        filename, _mime, made = share.files[route]
+        try:
+            return self.leveling.start(filename, made) if made or self.leveling.adjusts(filename) else None
+        except OSError:
+            return None  # Gone meanwhile; the speaker will be told so.
 
     def find(self, url, fetched=False):
         """What the address belongs to, or None when it is not served any more."""
@@ -187,8 +252,11 @@ class AudioServer:
                 self.shares = [other for other in self.shares if other is not share] + [share]
             return share
 
-    def prepare(self, entry, paths, canceled=lambda: False):
-        """Give ``paths`` addresses; returns the share, not yet served, and an address and type for each."""
+    def prepare(self, entry, paths, canceled=lambda: False, convert=True):
+        """Give ``paths`` addresses; returns the share, not yet served, and an address and type for each.
+
+        Without ``convert`` none is announced as the FLAC that is made of it.
+        """
         share = Share(entry)
         address, port = self.server.server_address
         served = []
@@ -199,8 +267,13 @@ class AudioServer:
             mime = MIME.get(os.path.splitext(filename)[1].lower())
             if mime is None or not os.path.isfile(filename):
                 raise RuntimeError(_("Unsupported audio file."))
-            route = new_route(os.path.basename(filename))
-            share.files[route] = (filename, mime)
+            name = os.path.basename(filename)
+            made = convert and self.leveling.converts(filename)
+            if made:
+                name, mime = os.path.splitext(name)[0] + ".flac", MIME[".flac"]
+            route = new_route(name)
+            share.files[route] = (filename, mime, made)
+            share.order.append(route)
             served.append((f"http://{address}:{port}{route}", mime))
         return share, served
 
@@ -214,7 +287,8 @@ class AudioServer:
 
 
 class LocalFiles:
-    def __init__(self):
+    def __init__(self, leveling=None):
+        self.leveling = leveling or Leveling(False)
         self.servers = {}
         self.lock = threading.Lock()
         self.closed = False
@@ -226,6 +300,7 @@ class LocalFiles:
             self.servers.clear()
         for server in servers:
             server.close()
+        self.leveling.close()
 
     def server_for(self, player):
         address = local_address(player)
@@ -233,7 +308,7 @@ class LocalFiles:
             if self.closed:
                 raise RuntimeError(_("Local playback stopped."))
             if address not in self.servers:
-                self.servers[address] = AudioServer(address)
+                self.servers[address] = AudioServer(address, self.leveling)
             return self.servers[address]
 
     def entry(self, uri):
@@ -271,6 +346,29 @@ class LocalFiles:
                 ("StartingIndex", 0), ("RequestedCount", 1), ("SortCriteria", "")])
             return (player.uid, int(answer["UpdateID"])), False
 
+    def make_ready(self, player, server, share, canceled):
+        """Normalize what the speaker asks for as it starts; False when the files must go as they are.
+
+        That is the first two tracks: it looks at the second one before it
+        starts the first, and does not answer Play until then.
+        """
+        try:
+            page = [urlsplit(track.resources[0].uri).path for track in player.get_queue(0, QUEUE_PAGE)]
+        except Exception:
+            page = []  # Only a guess at what plays next: the speaker asks for what it wants.
+        # Shuffled, the queue has an order of its own.
+        if page and page != share.order[:len(page)] and all(route in share.files for route in page):
+            share.order = page
+        songs = [(server.begin(share, route), share.files[route][2]) for route in share.order[:2]]
+        deadline = time.monotonic() + FIRST_SECONDS
+        for song, made in songs:
+            done = song is not None and self.leveling.wait(song, max(0, deadline - time.monotonic()), canceled)
+            # Announced as a FLAC, a track is played only as one.  The second is
+            # skipped when it is none, but holds up the first when it is late.
+            if made and not (done and (song.file is not None or song is not songs[0][0])):
+                return False
+        return True
+
     def play(self, player, entry, canceled=lambda: False, agreed=None):
         """Replace the queue of ``player``'s group with a file or a folder and play it.
 
@@ -285,12 +383,17 @@ class LocalFiles:
             return ""
         player = player.group.coordinator
         server = self.server_for(player)
-        share, served = server.prepare(entry, paths, canceled)
+
+        def prepared(convert):
+            share, served = server.prepare(entry, paths, canceled, convert)
+            return share, [
+                DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
+                               resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
+                for path, (url, mime) in zip(paths, served)]
+
+        share, items = prepared(True)
         if canceled():
             return ""
-        items = [DidlMusicTrack(title=os.path.splitext(os.path.basename(path))[0], parent_id="0", item_id=url,
-                                resources=[DidlResource(uri=url, protocol_info=f"http-get:*:{mime}:*")])
-                 for path, (url, mime) in zip(paths, served)]
         # Looked at last, so that nothing slow stands between this and the change.
         state, ours = self.queue(player)
         if canceled():
@@ -299,19 +402,31 @@ class LocalFiles:
             raise QueueInUse(player, entry, state)
         added = 0
         try:
-            player.clear_queue()
-            server.serve(share)
-            # AddMultipleURIsToQueue takes sixteen tracks per request, so a
-            # large folder costs a handful of requests instead of one each.
-            for start in range(0, len(items), QUEUE_BATCH):
+            while True:
+                player.clear_queue()
+                server.serve(share)
+                added = 0
+                # AddMultipleURIsToQueue takes sixteen tracks per request, so a
+                # large folder costs a handful of requests instead of one each.
+                for start in range(0, len(items), QUEUE_BATCH):
+                    if canceled():
+                        return ""
+                    batch = items[start:start + QUEUE_BATCH]
+                    player.add_multiple_to_queue(batch)
+                    added += len(batch)
+                ready = not self.leveling.on or self.make_ready(player, server, share, canceled)
                 if canceled():
                     return ""
-                batch = items[start:start + QUEUE_BATCH]
-                player.add_multiple_to_queue(batch)
-                added += len(batch)
-            if canceled():
-                return ""
-            player.play_from_queue(0)
+                if ready:
+                    break
+                # FFmpeg did not manage the first one: the files go as they are.
+                share, items = prepared(False)
+            try:
+                player.play_from_queue(0)
+            except Exception as error:
+                if not transient(error):
+                    raise
+                # Late, not refused: its state says what came of it.
             for attempt in range(START_CHECKS):
                 if canceled():
                     return ""

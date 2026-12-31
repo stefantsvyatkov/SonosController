@@ -121,6 +121,23 @@ class LocalFileTests(unittest.TestCase):
         self.assertEqual(self.started("STOPPED"), (message, 8))
         self.assertEqual(self.started("TRANSITIONING"), (message, 24))
 
+    def test_a_late_answer_to_play_is_not_a_refusal(self):
+        """The speaker looks at the next file first, and may take more than three seconds over it."""
+        class Late(Room):
+            def play_from_queue(self, index):
+                self.fetch(index)
+                raise TimeoutError()
+
+        class Refused(Room):
+            def play_from_queue(self, index):
+                self.fetch(index)
+                raise RuntimeError("UPnP Error 714")
+
+        files = self.local()
+        self.assertEqual(files.play(Late("Living Room"), {"path": str(self.file)}), "Playing track 2")
+        with self.assertRaisesRegex(RuntimeError, "Local playback failed"):
+            files.play(Refused("Living Room"), {"path": str(self.file)})
+
     def test_another_room_keeps_what_it_plays(self):
         """Files started in the kitchen used to cut the living room off before its next track."""
         files = self.local()
@@ -328,7 +345,7 @@ class PlaybackTests(unittest.TestCase):
 
     def test_shuffle_off_preserves_repeat_and_repeat_one(self):
         p, c = self.player()
-        mode = PlaybackSettings(c)
+        mode = PlaybackSettings(c, SimpleNamespace(normalize=True))
         self.assertEqual(mode.adjust(-1), "Shuffle, off")
         self.assertTrue(p.repeat)
         mode.move(1)
@@ -339,7 +356,7 @@ class PlaybackTests(unittest.TestCase):
 
     def test_left_and_right_go_round(self):
         p, c = self.player()
-        mode = PlaybackSettings(c)
+        mode = PlaybackSettings(c, SimpleNamespace(normalize=True))
         self.assertEqual([mode.adjust(1) for _ in range(2)], ["Shuffle, off", "Shuffle, on"])
         mode.move(1)
         self.assertEqual([mode.adjust(1) for _ in range(3)], ["Repeat, one", "Repeat, off", "Repeat, all"])
@@ -348,7 +365,7 @@ class PlaybackTests(unittest.TestCase):
 
     def test_source_change_rejects_write(self):
         p, c = self.player()
-        mode = PlaybackSettings(c)
+        mode = PlaybackSettings(c, SimpleNamespace(normalize=True))
         p.get_current_media_info = lambda: {"uri": "x-sonos-vli:spotify:session"}
         with self.assertRaisesRegex(RuntimeError, "Sonos queue"):
             mode.adjust(-1)
@@ -363,6 +380,6 @@ class PlaybackTests(unittest.TestCase):
             def shuffle(self): return False
             @shuffle.setter
             def shuffle(self, value): pass
-        mode = PlaybackSettings(SimpleNamespace(current=lambda: SimpleNamespace(coordinator=Ignored())))
+        mode = PlaybackSettings(SimpleNamespace(current=lambda: SimpleNamespace(coordinator=Ignored())), None)
         with patch("sonosAddon.playbacksettings.time.sleep"), self.assertRaisesRegex(RuntimeError, "Could not apply"):
             mode.adjust(1)

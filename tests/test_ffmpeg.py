@@ -133,7 +133,15 @@ class Install(unittest.TestCase):
                          "the license text")
         # Only what MEMBERS asks for: ffprobe is in the archive but not wanted.
         self.assertEqual(sorted(p.name for p in self.target.iterdir()),
-                         ["LICENSE.txt", "ffmpeg.exe"])
+                         ["LICENSE.txt", "ffmpeg.exe", "version.txt"])
+        with self.pinned():
+            self.assertFalse(ffmpeg.outdated(path))
+            with patch.object(ffmpeg, "VERSION", "99"):
+                self.assertTrue(ffmpeg.outdated(path), "a newer add-on brings a newer FFmpeg")
+                self.assertFalse(ffmpeg.outdated(Path("C:/tools/ffmpeg.exe")), "the user's own is theirs to update")
+            (self.target / "version.txt").unlink()
+            self.assertTrue(ffmpeg.outdated(path), "a copy from before the version was written down")
+        self.assertFalse(ffmpeg.outdated(None))
         self.assertTrue(seen, "progress was never reported")
         self.assertEqual(seen[-1][0], len(self.served))
 
@@ -243,6 +251,23 @@ class Fallback(unittest.TestCase):
             manager = self.relay._find()
             self.assertIs(self.relay._find(), manager)
             self.assertEqual(len(self.searches), 2)
+
+    def test_an_older_download_is_used_only_after_the_user_was_asked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.found = Path(folder) / "ffmpeg.exe"
+            self.found.write_bytes(b"MZ")
+            with patch.object(relayhooks.ffmpeg_finder, "outdated", return_value=True):
+                for look in (self.relay._find, self.relay.tools):
+                    with self.assertRaises(relayhooks.NeedsFFmpeg) as asked:
+                        look()
+                    self.assertEqual(asked.exception.reason, "newer")
+                self.relay.declined = ffmpeg.VERSION
+                self.assertEqual(self.relay.tools().executable, self.found)
+
+    def test_normalizing_without_ffmpeg_asks_for_it(self):
+        with self.assertRaises(relayhooks.NeedsFFmpeg) as asked:
+            self.relay.tools()
+        self.assertEqual(asked.exception.reason, "files")
 
     def test_closing_does_not_wait_for_a_slow_search(self):
         """A path on a network that does not answer held the lock, and NVDA with it."""

@@ -7,8 +7,9 @@ from .util import around
 
 
 class PlaybackSettings:
-    def __init__(self, controller):
+    def __init__(self, controller, leveling):
         self.player = controller.current().coordinator
+        self.leveling = leveling
         self.check_source()
         self.options = [("shuffle", _("Shuffle"), 1), ("repeat", _("Repeat"), 2)]
         try:
@@ -16,6 +17,8 @@ class PlaybackSettings:
                 self.options.append(("cross_fade", _("Crossfade"), 1))
         except Exception:
             pass
+        # The add-on's own, unlike the others, and only for files it plays.
+        self.options.append(("normalize", _("Normalize computer files"), 1))
         self.index = 0
         self.unavailable = []
 
@@ -24,8 +27,12 @@ class PlaybackSettings:
         if not uri.startswith("x-rincon-queue:"):
             raise RuntimeError(_("Playback settings require the Sonos queue."))
 
+    def holder(self, key):
+        return self.leveling if key == "normalize" else self.player
+
     def read(self):
-        value = getattr(self.player, self.options[self.index][0])
+        key = self.options[self.index][0]
+        value = getattr(self.holder(key), key)
         return 2 if value == "ONE" else int(bool(value))
 
     def describe(self):
@@ -46,7 +53,7 @@ class PlaybackSettings:
         old = self.read()
         value = around(old, delta, 0, maximum)
         if value != old:
-            setattr(self.player, key, (False, True, "ONE")[value] if key == "repeat" else bool(value))
+            setattr(self.holder(key), key, (False, True, "ONE")[value] if key == "repeat" else bool(value))
             for delay in (0, 0.2, 0.4):
                 if delay:
                     time.sleep(delay)

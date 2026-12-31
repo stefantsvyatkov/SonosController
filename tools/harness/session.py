@@ -64,10 +64,12 @@ class Session:
 
     ``network="sim"`` uses the simulated household.  ``network="real"`` leaves
     the vendored SoCo in place so the add-on talks to speakers on the LAN.
+    ``normalize`` is on for users; here it is off unless a test is about it, as
+    it looks for an FFmpeg on this computer.
     """
 
     def __init__(self, household=None, network="sim", addresses=(), selected="",
-                 secure=False, latency=None):
+                 secure=False, latency=None, normalize=False):
         self.household = household if household is not None else default_household()
         if latency is not None:
             self.household.latency = latency
@@ -80,10 +82,10 @@ class Session:
         self._modal_handler = None
         self._last_script = None
         self._saved_modules = {}
-        self._install(addresses, selected, secure)
+        self._install(addresses, selected, secure, normalize)
 
     # ------------------------------------------------------------ set-up
-    def _install(self, addresses, selected, secure):
+    def _install(self, addresses, selected, secure, normalize):
         modules, self.repeat, self.conf = nvda.build(
             self.speech, self.callafter, self.clipboard, self.log)
         self.wx = fakewx.build(self.callafter)
@@ -106,6 +108,7 @@ class Session:
 
         self.conf["sonosController"]["selectedRoom"] = selected
         self.conf["sonosController"]["knownAddresses"] = ",".join(addresses)
+        self.conf["sonosController"]["normalizeFiles"] = normalize
 
         self.package = importlib.import_module(PACKAGE)
         self.discovery = importlib.import_module(PACKAGE + ".discovery")

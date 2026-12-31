@@ -20,6 +20,7 @@ from .backend import Controller
 from .discovery import RoomDiscovery
 from .grouping import Grouping, break_up, member_ids, refresh
 from .i18n import _
+from .leveling import Leveling
 from .library import Library, files_entry, sonos_entry, url_entry
 from .localfiles import LocalFiles, QueueInUse
 from .menus import (AlarmMenu, EntryList, Favorites, History, SleepTimer, enqueued, favorite_uri,
@@ -40,6 +41,10 @@ CONFIG_SPEC = {
     # Only needed when FFmpeg is installed somewhere unusual; the add-on
     # otherwise finds the copy it downloaded or the one on PATH.
     "ffmpegPath": "string(default='')",
+    # The newer version of FFmpeg the user chose not to download.
+    "ffmpegDeclined": "string(default='')",
+    # Whether files from this computer are brought to the same loudness.
+    "normalizeFiles": "boolean(default=True)",
 }
 # Registered at import time, before any profile reads the section.
 config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
@@ -111,7 +116,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.returned = False
         self.hushed = None
         self.changingRooms = False
-        self.localFiles = LocalFiles()
         self.library = Library()
         self.transferCancel = threading.Event()
         self.download = None
@@ -120,7 +124,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         settings = _saved()
         # Older installations do not have the address cache yet.
         self.selected = settings.get("selectedRoom", "")
-        self.relay = Relay(settings.get("ffmpegPath", ""))
+        self.relay = Relay(settings.get("ffmpegPath", ""), declined=settings.get("ffmpegDeclined", ""))
+        # Text when it comes from the file as it stands there.
+        self.leveling = Leveling(str(settings.get("normalizeFiles", True)).lower() != "false",
+                                 lambda value: wx.CallAfter(self._rememberNormalize, value))
+        self.localFiles = LocalFiles(self.leveling)
         self.knownAddresses = [address for address in settings.get("knownAddresses", "").split(",")
                                if address]
         if globalVars.appArgs.secure:
@@ -275,6 +283,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         if not self.closed:
             _saved()["knownAddresses"] = ",".join(addresses)
 
+    def _rememberNormalize(self, value):
+        if not self.closed:
+            _saved()["normalizeFiles"] = value
+
     def _canceled(self, generation):
         """A single cancellation test shared by every long worker operation."""
         return lambda: generation != self.generation or self.stop.is_set()
@@ -345,9 +357,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                                 menu = None
                                 wx.CallAfter(self._finishMode, generation)
                                 if isinstance(entry, dict):
-                                    if entry["kind"] == "url":
-                                        # Kept so that an FFmpeg download can replay it.
-                                        payload = (player, entry["url"], entry["title"])
                                     message = self._playEntry(controller, player, entry, canceled, generation)
                                 else:
                                     message = play_favorite(player, entry, canceled)
@@ -433,7 +442,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     # An arrow pressed before a refusal is heard must not reach
                     # the room these settings were last opened for.
                     settings = None
-                    settings = (PlaybackSettings(controller) if action == "playbackSettingsStart"
+                    settings = (PlaybackSettings(controller, self.leveling) if action == "playbackSettingsStart"
                                 else Settings(controller))
                     opening = (_("Settings. {setting}. Some settings are unavailable.")
                                if settings.unavailable else _("Settings. {setting}"))
@@ -481,11 +490,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                         message = transfer.move(1 if action == "transferRight" else -1)
                 else:
                     message = controller.execute(action)
-            except NeedsFFmpeg as refusal:
-                # The speaker refused a stream conversion would have played
-                # and there is no FFmpeg yet.  Asking belongs on the main
-                # thread, and so does replaying the URL if the user agrees.
-                wx.CallAfter(self._offerFFmpeg, generation, refusal, payload)
+            except NeedsFFmpeg as needed:
+                # Asking belongs on the main thread, and so does repeating the
+                # command once the user has answered.
+                wx.CallAfter(self._offerFFmpeg, generation, needed)
                 continue
             except QueueInUse as queued:
                 wx.CallAfter(self._confirmReplace, generation, queued)
@@ -536,13 +544,23 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         """Play an address, file, folder or Sonos favorite the add-on keeps, then remember it."""
         kind = entry["kind"]
         if kind == "url":
-            message = self.relay.play_url(
-                player.group.coordinator, entry["url"], canceled,
-                lambda text: wx.CallAfter(self._announce, generation, text),
-                [room.ip_address for room in controller.rooms])
+            try:
+                message = self.relay.play_url(
+                    player.group.coordinator, entry["url"], canceled,
+                    lambda text: wx.CallAfter(self._announce, generation, text),
+                    [room.ip_address for room in controller.rooms])
+            except NeedsFFmpeg as needed:
+                needed.again = ("urlPlay", (player, entry["url"], entry["title"]))
+                raise
             if message and entry["title"] == entry["url"]:
                 entry = dict(entry, title=getattr(message, "name", "") or entry["url"])
         elif kind == "files":
+            if self.leveling.normalize:
+                try:
+                    self.leveling.tools = self.relay.tools()
+                except NeedsFFmpeg as needed:
+                    needed.again = ("localPlay", (player, entry, member_ids(player.group), agreed))
+                    raise
             message = self.localFiles.play(player, entry, canceled, agreed)
         else:
             favorite = find_favorite(player, entry["uri"])
@@ -953,18 +971,38 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 self._enqueue(("localPlay", (queued.player, queued.entry, queued.members, queued.state)))
         self._modal(generation, show)
 
-    def _offerFFmpeg(self, generation, refusal, payload):
-        """Offer the download after a speaker refused a convertible stream, then play the address."""
+    def _declineFFmpeg(self, generation, needed):
+        """Go on without the download, and do not ask the same again."""
+        from . import ffmpeg
+        if needed.reason == needed.STREAM:
+            # Declining must not be silent: the user pressed play and is
+            # still waiting to hear what happened to the stream.
+            self._announce(generation, str(needed))
+            return
+        if needed.reason == needed.FILES:
+            self.leveling.normalize = False
+        else:
+            self.relay.declined = ffmpeg.VERSION
+            if not self.closed:
+                _saved()["ffmpegDeclined"] = ffmpeg.VERSION
+        if generation == self.generation:
+            self._enqueue(needed.again)
+
+    def _offerFFmpeg(self, generation, needed):
+        """Offer the FFmpeg something needs, then repeat the command that needed it."""
         def show(parent):
             from . import ffmpeg
             from .dialogs import DownloadDialog
-            if wx.MessageBox(
-                    _("{problem}\n\nFFmpeg may be able to play this stream. Download FFmpeg ({size} MB)?").format(
-                        problem=refusal, size=ffmpeg.size_mb()),
-                    _("Sonos Controller"), wx.YES_NO | wx.ICON_QUESTION, parent) != wx.YES:
-                # Declining must not be silent: the user pressed play and is
-                # still waiting to hear what happened to the stream.
-                self._announce(generation, str(refusal))
+            question = {
+                needed.STREAM: _("{problem}\n\nFFmpeg may be able to play this stream. Download FFmpeg ({size} MB)?"),
+                needed.FILES: _("Normalizing the volume of computer files requires FFmpeg. Download it ({size} MB)?\n\n"
+                                "If you choose No, normalization will be turned off."),
+                needed.NEWER: _("A newer version of FFmpeg is available. Download it ({size} MB)?\n\n"
+                                "If you choose No, the current version will be used."),
+            }[needed.reason]
+            if wx.MessageBox(question.format(problem=needed, size=ffmpeg.size_mb()),
+                             _("Sonos Controller"), wx.YES_NO | wx.ICON_QUESTION, parent) != wx.YES:
+                self._declineFFmpeg(generation, needed)
                 return
             if self.closed or generation != self.generation:
                 return  # NVDA reloaded the add-on under the question.
@@ -974,7 +1012,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     self._stay(generation)
                 elif dialog.error is None:
                     if generation == self.generation:
-                        self._enqueue(("urlPlay", payload))
+                        self._enqueue(needed.again)
                 elif isinstance(dialog.error, RuntimeError):
                     self._announce(generation, str(dialog.error))
                 else:

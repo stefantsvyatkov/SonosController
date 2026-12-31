@@ -169,9 +169,16 @@ folder. The download stops past the known size and is checked against its SHA-25
 `ffmpeg.exe` and its license are kept, an earlier copy stays until the new one is in its place, and a candidate must
 identify itself as an FFmpeg that can make MP3 before it is used.
 
+A new version reaches the user with an add-on update (the owner's poll, 31 December 2026): `ffmpeg.VERSION`, `SIZE` and
+`SHA256` name the pinned one, `version.txt` beside the downloaded copy says what it is, and `outdated` compares them for
+that copy alone, never for the user's own FFmpeg. The next command that needs FFmpeg then asks. No keeps the older one
+and is remembered for that version (`ffmpegDeclined`), so it is asked once for each. The question comes before the
+add-on has started any FFmpeg in the session, so the copy is not in use when it is replaced.
+
 The speaker is always tried directly first, and FFmpeg is looked for only after a refusal conversion can help with, on
-the worker thread and without holding a lock. Nothing is fetched until the user says yes: `relay_urls.py` raises
-`NeedsFFmpeg` with the refusal in words, the layer offers the download, and on success plays the address. The question
+the worker thread and without holding a lock. Nothing is fetched until the user says yes: `NeedsFFmpeg`
+(`relay_urls.py`) carries the reason (a refused stream, files to normalize, a newer version) and the command to repeat,
+the layer offers the download (`_offerFFmpeg`), and repeats the command after it. The question
 and `DownloadDialog` are one modal block, so the layer's keys belong to the dialog until it closes; Cancel closes it at
 once, says "Sonos", and the download thread ends by itself. Declining leaves playback as it was.
 
@@ -185,9 +192,42 @@ speakers, 28 December 2026). After Stop it plays. A short file is converted and 
 it plays; the end of FFmpeg's output counts as a failure only when FFmpeg says so. When somebody else gives the speaker
 another source during the conversion, the other attempts are not made (`urls.SourceChanged`).
 
-The pinned release is the one TikTok Live Reader installs, so a machine with both add-ons fetches one archive.
 `tests/test_ffmpeg.py` serves a stand-in archive from a local HTTP server, so no test touches the network; it covers
 a good download, a tampered one, cancellation, and that neither failure leaves a half-written FFmpeg behind.
+
+## Normalizing files from the computer
+
+Songs from this computer are brought to about the same loudness (the owner, 31 December 2026): "Normalize computer
+files" in Control+P, on by default. Without FFmpeg the first file asks once; No turns the setting off, and turning it on
+again asks at the next file.
+
+- `leveling.py` measures a song with FFmpeg's `ebur128` and aims at -16 LUFS. A quiet one is raised by 12 dB at most and
+  never so far that its loudest sample passes -1 dB. The files on the disk are never touched, and one that cannot be
+  measured is played as it is.
+- `mp3gain.py` changes an MP3 as it is sent: the `global_gain` of every frame, in steps of 1.5 dB, with the checksum put
+  right. Nothing is encoded again and the size stays, so ranges and seeking work. A level the file itself names
+  (iTunNORM, ReplayGain) is made unknown, since some speakers may follow it and the song would be changed twice.
+- Anything else is turned into a FLAC in a temporary folder and gets a `.flac` address. Lossless files over 150 MB and
+  others over 25 MB are played as they are, since the speaker would wait too long, and an MP3 over 100 MB too, since it is
+  walked through from its start for every part asked for. The last eight a speaker asked for are kept, the folder goes
+  when the add-on ends, and one left by a crash is removed after a day.
+- A song keeps the level, or the file, it began with, also when the speaker asks for its later parts: `Share.steps` and
+  `Share.sent`. When its FLAC is gone and cannot be made again, the rest is refused, never taken from the original.
+- The first two songs, by the order the speaker really has in its queue, are ready before Play, and the next two are
+  prepared while one plays (`AHEAD`). A speaker looks at the second one before it starts the first and answers Play only
+  then: a slow second song once made Play time out, which the add-on called a failure. A late answer to Play is now
+  checked against the state.
+- A speaker goes by the address: the original sent under a `.flac` address is not played, whatever its Content-Type, a
+  redirect to its own address included, and an address without an extension plays but has no length and no seeking. So
+  when the first two are not ready in time, or the first cannot be converted, the queue is filled again with the files as
+  they are (`LocalFiles.play`). A later one the speaker skips, and it waits ten seconds for an answer (a Move 2, 31 December 2026).
+- FFmpeg usually needs 0.2 seconds for a song, but Windows sometimes holds a program up for seconds, once for a minute,
+  as it starts. A speaker is kept waiting 8 seconds at most. For what can be played as it is, an MP3 or the first song,
+  the next wait is half a second until FFmpeg answers in time again (`Leveling.wait`).
+- Tried on a Move 2 at 1 percent (31 December 2026): MP3, FLAC, M4A, Ogg, WAV, WMA and 96 kHz AIFF play with the right
+  length, title and seeking, one runs into the next, and with Shuffle on the first song is the one prepared. A speaker
+  asks for a file from its start several times, for its last 128 bytes, and for the next song a few seconds after the
+  current one begins; the longest wait for a FLAC was 0.8 seconds.
 
 ## Playback and discovery
 
@@ -197,6 +237,8 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
 - Some broadcast servers offer only a key exchange OpenSSL 3 dropped from its default list. Such a server is retried
   with a wider cipher list; the certificate and host name are still checked in full. Each network failure has its
   own wording (`urls.describe_network_error`).
+- An address that does not answer is tried once more after a second, the whole lookup, before the failure is said: a
+  station failed at the first try and played a minute later (the owner, 31 December 2026). Any answer is final, a 404 too.
 - Success is announced only after the coordinator reports the selected URI and a repeated PLAYING state. A transient
   701 may retry Play without resetting the stream; buffering is allowed up to 12 seconds.
 - Favorite playback separates source selection from Play and verifies the actual source after an ambiguous response.
@@ -437,9 +479,10 @@ Scenarios:
   found in H, F2 renaming it in NVDA's own reading of the dialog, and Delete asking first (Enter keeps, Y removes).
   After each dialog closes the result is said whole and nothing of the window behind it; Escape and No say the entry.
 
-- `media` - with `-Household media`: Control+F asks before it replaces a queue (No keeps it) and not when the queue is
-  the add-on's own, a refused station offers FFmpeg, Escape in the download dialog cancels it and leaves the layer on,
-  and the station plays once a stand-in for the download ends. The real download is not tried here.
+- `media` - with `-Household media`: the first file asks about normalizing, and No turns it off in Control+P. Control+F
+  asks before it replaces a queue (No keeps it) and not when the queue is the add-on's own, a refused station offers
+  FFmpeg, Escape in the download dialog cancels it and leaves the layer on, and the station plays once a stand-in for
+  the download ends. The real download is not tried here.
 
 Every scenario also fails if NVDA logged an error or left a crash dump; the agent keeps the log written while NVDA
 closes as `nvda-closing.log`, since a restarted NVDA writes its log anew.

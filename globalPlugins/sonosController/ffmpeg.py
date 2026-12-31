@@ -34,18 +34,21 @@ PROBE_TIMEOUT = 5
 #: The encoder conversion needs, as FFmpeg's own build line names it.
 REQUIRED_ENCODER = "--enable-libmp3lame"
 
-#: The official Windows build, pinned by version and checked by digest.  The
-#: same release the TikTok Live Reader add-on installs, so a machine with both
-#: fetches one archive.
-URL = "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"
-SIZE = 114_768_076
-SHA256 = "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba"
+#: The official Windows build, pinned by version and checked by digest.  A newer
+#: one reaches the user with a new version of the add-on: the copy downloaded
+#: for an older one is then ``outdated``, and the user is asked.
+VERSION = "9.1"
+URL = f"https://github.com/GyanD/codexffmpeg/releases/download/{VERSION}/ffmpeg-{VERSION}-essentials_build.zip"
+SIZE = 119_467_219
+SHA256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
 #: What is kept from the archive, by its name in the FFmpeg folder.  ffprobe is
 #: not needed: the relay asks FFmpeg itself what a stream contains.
 MEMBERS = {
-    "ffmpeg.exe": "ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe",
-    "LICENSE.txt": "ffmpeg-9.0.2-essentials_build/LICENSE",
+    "ffmpeg.exe": f"ffmpeg-{VERSION}-essentials_build/bin/ffmpeg.exe",
+    "LICENSE.txt": f"ffmpeg-{VERSION}-essentials_build/LICENSE",
 }
+#: Written beside them: which version they are.
+VERSION_FILE = "version.txt"
 CHUNK = 256 * 1024
 #: One installation at a time: a canceled one may still wait for the network.
 _installing = threading.Lock()
@@ -69,6 +72,19 @@ def downloaded():
     except Exception:
         return None
     return path if path.is_file() else None
+
+
+def outdated(executable):
+    """Whether this is the downloaded copy, of another version than this add-on would download.
+
+    An FFmpeg of the user's own is theirs to update.
+    """
+    if executable is None or executable != downloaded():
+        return False
+    try:
+        return (executable.parent / VERSION_FILE).read_text(encoding="utf-8").strip() != VERSION
+    except (OSError, UnicodeDecodeError):
+        return True
 
 
 def size_mb():
@@ -193,6 +209,7 @@ def install(progress=None, canceled=lambda: False):
             for name, member in MEMBERS.items():
                 with zipped.open(member) as source, open(unpacked / name, "wb") as copy:
                     shutil.copyfileobj(source, copy)
+        (unpacked / VERSION_FILE).write_text(VERSION, encoding="utf-8")
         check()
         if target.exists():
             target.rename(old)

@@ -25,11 +25,21 @@ FORMAT_REFUSALS = (
 
 
 class NeedsFFmpeg(Exception):
-    """The speaker refused a stream that conversion might have played.
+    """Something waits for the user to decide about FFmpeg; ``reason`` says what.
 
-    Its text is what went wrong without FFmpeg, so whoever offers the download
-    can say that as well as what may help.
+    ``STREAM``: the speaker refused a stream that conversion might have played.
+    The text is what went wrong without FFmpeg, so whoever offers the download
+    can say that as well as what may help.  ``FILES``: files cannot be
+    normalized without it.  ``NEWER``: the downloaded one is an older version.
+    ``again`` is the command to repeat once the user has answered.
     """
+
+    STREAM, FILES, NEWER = "stream", "files", "newer"
+
+    def __init__(self, problem="", reason=STREAM):
+        super().__init__(problem)
+        self.reason = reason
+        self.again = None
 
 
 def fallback_allowed(error):

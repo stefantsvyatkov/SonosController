@@ -10,6 +10,7 @@ requests a key press may make.
 """
 
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -576,14 +577,14 @@ class OptionalFFmpeg(EmulatorTest):
         shown = []
 
         def install(progress, canceled):
-            progress(size // 2, size)
+            progress((size + 1) // 2, size)
             self.running.callafter.put((lambda: shown.append(self.running.dialogs[-1].status.GetLabel()), (), {}))
             self.relay.installed = True
 
         heard = self.play(install)
         caption, offered, _style = self.running.responder.message_boxes[-1]
-        self.assertEqual(offered, f"{self.PROBLEM}\n\nFFmpeg may be able to play this stream. Download FFmpeg (109 MB)?")
-        self.assertEqual(shown, ["Downloaded 55 of 109 MB"])
+        self.assertEqual(offered, f"{self.PROBLEM}\n\nFFmpeg may be able to play this stream. Download FFmpeg (114 MB)?")
+        self.assertEqual(shown, ["Downloaded 57 of 114 MB"])
         self.assertEqual(self.running.dialogs[-1].gauge.value, 50)
         self.assertEqual(heard, ["Playing Radio"], "what the user asked for is the whole answer")
         # No key closed the dialog, but the window behind it is still not worth a word.
@@ -648,6 +649,113 @@ class OptionalFFmpeg(EmulatorTest):
             return False
 
         self.assertEqual(self.play(install, unload), [])
+
+
+class Normalizing(EmulatorTest):
+    """Files from this computer, which FFmpeg has to measure (the owner's polls, 31 December 2026)."""
+
+    FILES = ("Normalizing the volume of computer files requires FFmpeg. Download it (114 MB)?\n\n"
+             "If you choose No, normalization will be turned off.")
+    NEWER = ("A newer version of FFmpeg is available. Download it (114 MB)?\n\n"
+             "If you choose No, the current version will be used.")
+
+    def setUp(self):
+        super().setUp()
+        self.running = self.layer(normalize=True)
+        self.running.select_room("Kitchen")
+        self.plugin = self.running.plugin
+        self.found = None
+        self.plugin.relay = self.module("relayhooks").Relay(finder=lambda configured: self.found)
+        self.addCleanup(self.plugin.relay.close)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.song = Path(folder.name) / "song.mp3"
+        self.song.write_bytes(b"audio")
+        self.played = []
+        self.plugin.localFiles.play = self.play
+
+    def module(self, name):
+        return sys.modules[f"{self.running.package.__name__}.{name}"]
+
+    def play(self, player, entry, canceled, agreed):
+        self.played.append((player.player_name, entry["path"], self.plugin.leveling.on))
+        return "Playing song"
+
+    def choose(self):
+        """Control+F with the song; the download, when there is one, puts an FFmpeg in place."""
+        def answer(dialog):
+            if hasattr(dialog, "path"):
+                dialog.path.SetValue(str(self.song))
+                self.running.on_dialog(answer)
+                return True
+            deadline = time.monotonic() + 5
+            while dialog.returncode != self.running.wx.ID_OK and time.monotonic() < deadline:
+                self.running.pump()
+                time.sleep(0.005)
+            return True
+
+        def install(progress, canceled):
+            self.found = self.song
+
+        self.running.on_dialog(answer)
+        with patch.object(self.module("ffmpeg"), "install", install):
+            return self.running.press("kb:control+f")
+
+    def questions(self):
+        return [text for _caption, text, _style in self.running.responder.message_boxes]
+
+    def test_yes_downloads_it_and_plays_the_file(self):
+        self.running.responder.message_answer = self.running.wx.YES
+        self.assertEqual(self.choose()[-1], "Playing song")
+        self.assertEqual(self.questions(), [self.FILES])
+        self.assertEqual(self.played, [("Kitchen", str(self.song), True)])
+        self.choose()
+        self.assertEqual(len(self.questions()), 1)
+
+    def test_no_turns_it_off_and_asks_no_more(self):
+        self.running.responder.message_answer = self.running.wx.NO
+        self.assertEqual(self.choose()[-1], "Playing song")
+        self.assertEqual(self.choose()[-1], "Playing song")
+        self.assertEqual(self.questions(), [self.FILES])
+        self.assertEqual(self.played, [("Kitchen", str(self.song), False)] * 2)
+        self.assertFalse(self.running.conf["sonosController"]["normalizeFiles"])
+
+    def test_the_history_asks_too(self):
+        self.running.responder.message_answer = self.running.wx.NO
+        self.choose()
+        self.plugin.leveling.normalize = True
+        self.running.press("kb:h")
+        self.assertEqual(self.running.press("kb:enter")[-1], "Playing song")
+        self.assertEqual(self.questions(), [self.FILES] * 2)
+
+    def test_a_newer_one_is_offered_once(self):
+        self.found = self.song
+        self.running.responder.message_answer = self.running.wx.NO
+        ffmpeg = self.module("ffmpeg")
+        with patch.object(ffmpeg, "outdated", return_value=True):
+            self.assertEqual(self.choose()[-1], "Playing song")
+            self.assertEqual(self.choose()[-1], "Playing song")
+        self.assertEqual(self.questions(), [self.NEWER])
+        self.assertEqual([on for _room, _path, on in self.played], [True, True], "the older one goes on working")
+        self.assertEqual(self.running.conf["sonosController"]["ffmpegDeclined"], ffmpeg.VERSION)
+
+    def test_the_setting_is_with_shuffle_and_repeat(self):
+        session = self.running
+        session.household.find("Kitchen").playback.uri = "x-rincon-queue:kitchen#0"
+        self.assertEqual(session.press("kb:control+p"), ["Settings. Shuffle, off"])
+        self.assertEqual(session.press("kb:upArrow"), ["Normalize computer files, on"])
+        self.assertEqual(session.press("kb:rightArrow"), ["Normalize computer files, off"])
+        self.assertFalse(self.plugin.leveling.normalize)
+        self.assertFalse(session.conf["sonosController"]["normalizeFiles"])
+        self.assertEqual(session.press("kb:leftArrow"), ["Normalize computer files, on"])
+        self.assertTrue(session.conf["sonosController"]["normalizeFiles"])
+
+    def test_it_is_remembered_as_the_configuration_file_has_it(self):
+        self.running.close()
+        for saved, wanted in (("False", False), ("True", True), (False, False)):
+            session = self.layer(normalize=saved)
+            self.assertIs(session.plugin.leveling.normalize, wanted)
+            session.close()
 
 
 class Cost(EmulatorTest):

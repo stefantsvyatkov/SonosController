@@ -363,23 +363,27 @@ class RelayManager:
                 self.job = self.job_factory()
             return self.job
 
-    def start_process(self, session):
-        if not session.active or self.closed:
-            raise RuntimeError("Relay session stopped.")
-        command = ffmpeg_command(self.executable, session.source.url, session.mode.name)
-        process = self.popen(
-            command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            bufsize=0,
-            close_fds=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
+    def spawn(self, command, background=False, **pipes):
+        """Start FFmpeg, which ends together with NVDA; ``background`` lets other programs go first."""
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if background:
+            flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+        process = self.popen(command, stdin=subprocess.DEVNULL, close_fds=True, creationflags=flags, **pipes)
         try:
             # Under the lock, or the job could be closed before it has the process.
             with self.lock:
                 self._job().assign(process)
+        except Exception:
+            self.terminate_process(process)
+            raise
+        return process
+
+    def start_process(self, session):
+        if not session.active or self.closed:
+            raise RuntimeError("Relay session stopped.")
+        command = ffmpeg_command(self.executable, session.source.url, session.mode.name)
+        process = self.spawn(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        try:
             session.add_process(process)
         except Exception:
             self.terminate_process(process)
@@ -398,10 +402,12 @@ class RelayManager:
                     process.wait(timeout=1)
         except (OSError, subprocess.SubprocessError):
             pass
-        try:
-            process.stdout.close()
-        except OSError:
-            pass
+        for pipe in (process.stdout, getattr(process, "stderr", None)):
+            try:
+                if pipe is not None:
+                    pipe.close()
+            except OSError:
+                pass
 
     def start(self, player, source, mode, clients=()):
         """Convert ``source`` for ``player``; one stream at a time, so an earlier one ends.

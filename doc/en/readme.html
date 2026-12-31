@@ -79,7 +79,7 @@ li {
 <li>A - Alarms.</li>
 <li>S - Sleep timer.</li>
 <li>Control+S - Speaker settings.</li>
-<li>Control+P - Queue settings for shuffle, repeat, and crossfade.</li>
+<li>Control+P - Queue settings for shuffle, repeat, crossfade, and normalization.</li>
 <li>Escape - Leave the current menu or, if none is open, turn off the layer.</li>
 </ul>
 
@@ -212,15 +212,19 @@ li {
 
 <p>Press Control+P to adjust shuffle, repeat (Off, All, or One), and, where supported, crossfade. This works only while the Sonos queue is the source. The arrow keys are the same as in speaker settings, and changes also take effect immediately.</p>
 
+<p>Normalize computer files brings songs of different loudness to a similar level. It is on by default, and the files themselves are not changed. If you switch it on or off, play them again to hear the difference.</p>
+
 <h2>Audio URLs and files</h2>
 
 <p>Press U to enter the URL of an audio stream. It must start with HTTP or HTTPS, and if the clipboard contains one, the field is filled in automatically. M3U and PLS playlists and HLS streams also work. Ordinary web pages and addresses with a username or password do not.</p>
 
-<p>Some formats, particularly Ogg and Opus, may need conversion with FFmpeg, a free program. If your computer does not have it, the add-on offers to download it (about 109 MB). You can press Escape to cancel. When everything is ready, the stream is tried again automatically.</p>
+<p>Some formats, particularly Ogg and Opus, may need conversion with FFmpeg, a free program. If your computer does not have it, the add-on offers to download it (about 114 MB). You can press Escape to cancel. When everything is ready, the stream is tried again automatically.</p>
 
-<p>The downloaded copy is kept in your NVDA configuration folder, so add-on updates do not affect it. Only one stream can be converted at a time. A second one stops the first, even in a different room.</p>
+<p>The downloaded copy is kept in your NVDA configuration folder. When an add-on update brings a newer version, you are asked before it is downloaded. Only one stream can be converted at a time. A second one stops the first, even in a different room.</p>
 
 <p>Press Control+F to play audio from your computer. Select File or Folder, enter the path or find it with Browse, and then choose Play. For a folder, you can also check Include subfolders.</p>
+
+<p>Normalization needs FFmpeg too. If you decline the download, it is turned off. To be asked again, turn it back on with Control+P.</p>
 
 <p>The limit is 1,000 supported files at a time. They are arranged by name, with numbers sorted naturally.</p>
 

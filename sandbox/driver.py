@@ -628,7 +628,7 @@ def play_station(run, name):
 
 
 def scenario_media(run):
-    """The question before a queue is replaced, and the FFmpeg download as NVDA reads it."""
+    """The questions before files play, and the FFmpeg download as NVDA reads it."""
     if not run.wait_for_nvda():
         return
     heard = enter_layer(run)
@@ -638,8 +638,11 @@ def scenario_media(run):
     if "Living Room" not in heard:
         run.press_and_hear("right", r"^Living Room, ", "Right reaches Living Room")
     if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
-        if open_dialog(run, "enter", "Local audio", r"Replace the current queue in Living Room\?",
-                       "a queue is replaced only after a question"):
+        if open_dialog(run, "enter", "Sonos Controller",
+                       r"(?s)Normalizing the volume of computer files requires FFmpeg.*turned off",
+                       "without FFmpeg the first file asks about normalizing") and open_dialog(
+                run, "n", "Local audio", r"Replace the current queue in Living Room\?",
+                "No goes on, and a queue is replaced only after a question"):
             run.press_and_hear("enter", r"^Sonos$", "No is the default")
             quiet_return(run, "after No nothing else is said")
     if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
@@ -656,6 +659,9 @@ def scenario_media(run):
     if play_file(run, r"C:\Windows\Media\Alarm02.wav"):
         run.press_and_hear("enter", r"^Playing Alarm02$", "the add-on's own queue is replaced without a question")
     run.press_and_hear("shift+f", r"^Added Alarm02 to Local favorites\.$", "Shift+F knows the file")
+    if run.press_and_hear("control+p", r"^Settings\. Shuffle, off$", "Control+P opens the queue settings"):
+        run.press_and_hear("up", r"^Normalize computer files, off$", "No turned normalizing off")
+        run.press_and_hear("escape", r"^Sonos$", "Escape leaves the settings")
     if play_station(run, "a refused stream offers FFmpeg"):
         if open_dialog(run, "y", "Downloading FFmpeg", r"Cancel|Downloaded", "Yes opens the download"):
             time.sleep(1)
