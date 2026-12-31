@@ -14,7 +14,7 @@ class MediaTests(unittest.TestCase):
         for uri, source in (("x-sonos-vli:test,spotify:abc", "Spotify"),
                             ("x-sonos-vli:bluetooth", "Bluetooth"),
                             ("x-sonos-htastream:test", "TV"),
-                            ("x-rincon-stream:test", "Line-in"),
+                            ("x-rincon-stream:test", "Line in"),
                             ("x-rincon-mp3radio:test", "Internet radio"),
                             ("x-sonos-airplay:test", "AirPlay")):
             self.assertEqual(source_name(uri), source)

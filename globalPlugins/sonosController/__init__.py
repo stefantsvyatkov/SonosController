@@ -44,7 +44,7 @@ CONFIG_SPEC = {
     # The newer version of FFmpeg the user chose not to download.
     "ffmpegDeclined": "string(default='')",
     # Whether files from this computer are brought to the same loudness.
-    "normalizeFiles": "boolean(default=True)",
+    "normalizeFiles": "boolean(default=False)",
 }
 # Registered at import time, before any profile reads the section.
 config.conf.spec[CONFIG_SECTION] = CONFIG_SPEC
@@ -126,7 +126,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.selected = settings.get("selectedRoom", "")
         self.relay = Relay(settings.get("ffmpegPath", ""), declined=settings.get("ffmpegDeclined", ""))
         # Text when it comes from the file as it stands there.
-        self.leveling = Leveling(str(settings.get("normalizeFiles", True)).lower() != "false",
+        self.leveling = Leveling(str(settings.get("normalizeFiles", False)).lower() == "true",
                                  lambda value: wx.CallAfter(self._rememberNormalize, value))
         self.localFiles = LocalFiles(self.leveling)
         self.knownAddresses = [address for address in settings.get("knownAddresses", "").split(",")

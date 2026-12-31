@@ -36,7 +36,7 @@ def source_name(uri):
     for prefixes, name in (
         (RADIO, _("Internet radio")),
         (("x-sonos-htastream:",), _("TV")),
-        (("x-rincon-stream:",), _("Line-in")),
+        (("x-rincon-stream:",), _("Line in")),
         (("x-sonos-airplay:",), "AirPlay"),
         (("x-sonos-vli:",), _("External audio session")),
         (("x-file-cifs:",), _("Music library")),
@@ -101,7 +101,7 @@ def describe(track, state, media=None):
     source = source_name(source_uri if radio else uri)
     if source:
         details.insert(0, source)
-    # TV and line-in sound has no track to describe, so saying so is noise.
+    # TV and line in sound has no track to describe, so saying so is noise.
     live_input = uri.lower().startswith(("x-sonos-htastream:", "x-rincon-stream:"))
     if not station and not title and not artist and not stream and not live_input:
         details.append(_("Track information unavailable"))

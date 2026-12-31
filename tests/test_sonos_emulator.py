@@ -749,6 +749,15 @@ class Normalizing(EmulatorTest):
         self.assertEqual(session.press("kb:leftArrow"), ["Normalize computer files, on"])
         self.assertTrue(session.conf["sonosController"]["normalizeFiles"])
 
+    def test_it_is_off_until_somebody_turns_it_on(self):
+        """The owner, 31 December 2026: who wants it turns it on."""
+        self.running.close()
+        session = self.layer()
+        self.assertNotIn("normalizeFiles", session.conf["sonosController"])
+        self.assertIs(session.plugin.leveling.normalize, False)
+        self.assertEqual(session.package.CONFIG_SPEC["normalizeFiles"], "boolean(default=False)")
+        session.close()
+
     def test_it_is_remembered_as_the_configuration_file_has_it(self):
         self.running.close()
         for saved, wanted in (("False", False), ("True", True), (False, False)):

@@ -64,12 +64,12 @@ class Session:
 
     ``network="sim"`` uses the simulated household.  ``network="real"`` leaves
     the vendored SoCo in place so the add-on talks to speakers on the LAN.
-    ``normalize`` is on for users; here it is off unless a test is about it, as
-    it looks for an FFmpeg on this computer.
+    ``normalize`` is "Normalize computer files" as the configuration keeps it;
+    without it nothing is kept, as for a new user.
     """
 
     def __init__(self, household=None, network="sim", addresses=(), selected="",
-                 secure=False, latency=None, normalize=False):
+                 secure=False, latency=None, normalize=None):
         self.household = household if household is not None else default_household()
         if latency is not None:
             self.household.latency = latency
@@ -108,7 +108,8 @@ class Session:
 
         self.conf["sonosController"]["selectedRoom"] = selected
         self.conf["sonosController"]["knownAddresses"] = ",".join(addresses)
-        self.conf["sonosController"]["normalizeFiles"] = normalize
+        if normalize is not None:
+            self.conf["sonosController"]["normalizeFiles"] = normalize
 
         self.package = importlib.import_module(PACKAGE)
         self.discovery = importlib.import_module(PACKAGE + ".discovery")

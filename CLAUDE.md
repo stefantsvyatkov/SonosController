@@ -98,6 +98,7 @@ These came from use with a screen reader. Do not change them without asking.
   UpdateObject, DestroyObject), and the list is read again after. H lists what the add-on played, newest first,
   the last 50; a replay moves to the top and keeps a name given with F2 (the owner's polls, 10 November 2026;
   Sonos favorites editable by the poll of that evening).
+- "Line in" has no hyphen, in the strings and in the guide: the owner's voice reads "Line-in" strangely (31 December 2026).
 - Speaker settings name the speaker once, when the selection reaches it, and never twice ("Move 2, Sonos Move 2").
 - Long messages and the voice announcements stay.
 - A main-layer command pressed inside a menu leaves the menu and says only its own result; Escape says "Sonos" (the
@@ -199,8 +200,8 @@ a good download, a tampered one, cancellation, and that neither failure leaves a
 ## Normalizing files from the computer
 
 Songs from this computer are brought to about the same loudness (the owner, 31 December 2026): "Normalize computer
-files" in Control+P, on by default. Without FFmpeg the first file asks once; No turns the setting off, and turning it on
-again asks at the next file.
+files" in Control+P, off by default: who wants it turns it on. Without FFmpeg the first file after that asks once; No turns
+the setting off, and turning it on again asks at the next file.
 
 - `leveling.py` measures a song with FFmpeg's `ebur128` and aims at -16 LUFS. A quiet one is raised by 12 dB at most and
   never so far that its loudest sample passes -1 dB. Only the first fifteen minutes are measured, so a longer recording is
@@ -229,6 +230,10 @@ again asks at the next file.
   length, title and seeking, one runs into the next, and with Shuffle on the first song is the one prepared. A speaker
   asks for a file from its start several times, for its last 128 bytes, and for the next song a few seconds after the
   current one begins; the longest wait for a FLAC was 0.8 seconds.
+- The owner hears a short crackle as an MP3 goes on after seeking (31 December 2026). A decoder that enters an MP3 in the
+  middle lacks the data of the frames before: with FFmpeg's the first 30 to 80 ms come out wrong, the same with and without
+  normalizing, and a FLAC comes out right. A speaker mostly seeks in what it has already fetched and asks for nothing, so
+  nothing that is sent can help. That the speaker's own decoder does the same is likely, not measured.
 
 ## Playback and discovery
 
@@ -480,7 +485,7 @@ Scenarios:
   found in H, F2 renaming it in NVDA's own reading of the dialog, and Delete asking first (Enter keeps, Y removes).
   After each dialog closes the result is said whole and nothing of the window behind it; Escape and No say the entry.
 
-- `media` - with `-Household media`: the first file asks about normalizing, and No turns it off in Control+P. Control+F
+- `media` - with `-Household media`: normalizing is off, and once it is turned on the next file asks about FFmpeg and No turns it off. Control+F
   asks before it replaces a queue (No keeps it) and not when the queue is the add-on's own, a refused station offers
   FFmpeg, Escape in the download dialog cancels it and leaves the layer on, and the station plays once a stand-in for
   the download ends. The real download is not tried here.

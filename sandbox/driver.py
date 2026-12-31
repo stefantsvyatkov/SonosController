@@ -637,10 +637,14 @@ def scenario_media(run):
     # The layer opens on Kitchen, the first room by name; Living Room has the queue to lose.
     if "Living Room" not in heard:
         run.press_and_hear("right", r"^Living Room, ", "Right reaches Living Room")
+    if run.press_and_hear("control+p", r"^Settings\. Shuffle, off$", "Control+P opens the queue settings"):
+        run.press_and_hear("up", r"^Normalize computer files, off$", "normalizing is off by default")
+        run.press_and_hear("right", r"^Normalize computer files, on$", "Right turns it on")
+        run.press_and_hear("escape", r"^Sonos$", "Escape leaves the settings")
     if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
         if open_dialog(run, "enter", "Sonos Controller",
                        r"(?s)Download FFmpeg \(\d+ MB\) to normalize computer files\?.*turn this setting off",
-                       "without FFmpeg the first file asks about normalizing") and open_dialog(
+                       "without FFmpeg the next file asks about normalizing") and open_dialog(
                 run, "n", "Local audio", r"Replace the current queue in Living Room\?",
                 "No goes on, and a queue is replaced only after a question"):
             run.press_and_hear("enter", r"^Sonos$", "No is the default")
@@ -659,9 +663,9 @@ def scenario_media(run):
     if play_file(run, r"C:\Windows\Media\Alarm02.wav"):
         run.press_and_hear("enter", r"^Playing Alarm02$", "the add-on's own queue is replaced without a question")
     run.press_and_hear("shift+f", r"^Added Alarm02 to Local favorites\.$", "Shift+F knows the file")
-    if run.press_and_hear("control+p", r"^Settings\. Shuffle, off$", "Control+P opens the queue settings"):
+    if run.press_and_hear("control+p", r"^Settings\. Shuffle, off$", "Control+P opens them again"):
         run.press_and_hear("up", r"^Normalize computer files, off$", "No turned normalizing off")
-        run.press_and_hear("escape", r"^Sonos$", "Escape leaves the settings")
+        run.press_and_hear("escape", r"^Sonos$", "Escape leaves them again")
     if play_station(run, "a refused stream offers FFmpeg"):
         if open_dialog(run, "y", "Downloading FFmpeg", r"Cancel|Downloaded", "Yes opens the download"):
             time.sleep(1)
