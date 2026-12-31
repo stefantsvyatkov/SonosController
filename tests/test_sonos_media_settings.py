@@ -92,9 +92,13 @@ class MediaTests(unittest.TestCase):
 
     def file_rooms(self, *muted, uri="http://192.168.0.2:4100/sonosController/a/song.mp3"):
         """A group playing a file; what happens to its rooms is written down in order."""
-        rooms, self.happened, self.refusals = [], [], []
+        rooms, self.happened, self.refusals, self.fixed = [], [], [], ()
 
         def write(room, value):
+            if room.player_name in self.fixed:
+                error = RuntimeError("UPnP Error 803 received")
+                error.error_code = "803"
+                raise error
             if self.refusals and value is False:
                 self.refusals.pop()
                 raise TimeoutError
@@ -148,15 +152,16 @@ class MediaTests(unittest.TestCase):
         controller = self.file_rooms(False)
         waiting = [(10, False), (0, False)]
         controller.following = lambda: waiting.pop() if waiting else (0, False)
-        with patch.object(self, "late", [60, 60]):
+        # Read twice before the first jump: the rooms are muted in between.
+        with patch.object(self, "late", [60, 60, 60]):
             controller.execute("seekForward")
         self.assertEqual(self.happened, [("Bath", True), "0:01:10", "0:01:20", ("Bath", False)])
 
     def test_it_waits_for_a_speaker_that_loads_the_file_or_plays_on_before_the_jump(self):
         for states, late in ((["TRANSITIONING"] * 8, []), ([], [61] * 8)):
             controller = self.file_rooms(False)
-            # Read once before the jump: whether it plays, and where it is.
-            self.states, self.late = states + ["PLAYING"] * bool(states), late + [60] * bool(late)
+            # Before the jump it is read whether it plays, and twice where it is.
+            self.states, self.late = states + ["PLAYING"] * bool(states), late + [60, 60] * bool(late)
             started = time.monotonic()
             controller.execute("seekForward")
             self.assertGreater(time.monotonic() - started, 0.25)
@@ -189,6 +194,39 @@ class MediaTests(unittest.TestCase):
         room.state = "PAUSED_PLAYBACK"
         self.assertEqual(controller.execute("playPause"), "Play")
         self.assertEqual(self.happened[4:], ["play"], "once for each jump")
+
+    def test_the_place_is_read_again_once_the_rooms_are_muted(self):
+        """A room that does not answer takes three seconds, and the next song may have begun."""
+        controller = self.file_rooms(False)
+        self.late, self.position = [60], 4
+        controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), "0:00:14", ("Bath", False)])
+
+    def test_a_room_that_refuses_to_be_muted_is_left_as_it_is(self):
+        controller = self.file_rooms(False, False)
+        self.fixed = ("Den",)
+        self.assertEqual(controller.execute("seekForward"), "", "said as a room that does not respond")
+        self.assertEqual(self.happened, [("Bath", True), "0:01:10", ("Bath", False)])
+        self.happened.clear()
+        self.fixed = ("Bath", "Den")
+        self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(self.happened, ["0:01:20"])
+
+    def test_a_jump_right_after_play_goes_on_in_the_same_silence(self):
+        for actions, said, jumps in (("Play,Seek", "Play", ["0:01:20"]), ("Play", "Seeking unavailable.", [])):
+            controller = self.file_rooms(False)
+            room = controller.discover()[0]
+            room.state = "PAUSED_PLAYBACK"
+            controller.execute("seekForward")
+
+            def play():
+                self.happened.append("play")
+                room.state, room.actions = "PLAYING", actions
+                controller.following = lambda: waiting.pop() if waiting else (0, False)
+
+            waiting, room.play = [(10, False)], play
+            self.assertEqual(controller.execute("playPause"), said)
+            self.assertEqual(self.happened[1:], [("Bath", True), "play", *jumps, ("Bath", False)])
 
     def test_past_the_length_a_speaker_says_nothing_jumps(self):
         """An MP3 that does not say how long it is: 87 minutes were called 37, and Forward went back."""

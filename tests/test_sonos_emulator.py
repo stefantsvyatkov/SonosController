@@ -95,15 +95,65 @@ class LayerBasics(EmulatorTest):
         self.assertEqual(room.playback.position, before + 300)
         self.assertFalse(room.mute)
 
-    def test_leaving_the_layer_after_a_jump_gives_the_sound_back(self):
+    def slow_jump(self):
+        """A room muted for a jump the speaker does not answer until the event is set."""
         session = self.layer()
         session.select_room("Living Room")
         room = session.household.find("Living Room")
         room.playback.uri = "http://192.0.2.1:4100/sonosController/a/song.mp3"
-        session.press(*["kb:control+shift+rightArrow"] * 2, "kb:escape", settle=False)
+        asked, answer = threading.Event(), threading.Event()
+        self.addCleanup(answer.set)
+        session.household.fail("Seek", lambda: (asked.set(), answer.wait(10)))
+        session.press("kb:control+shift+rightArrow", settle=False)
+        self.assertTrue(asked.wait(5))
+        self.assertTrue(room.mute)
+        return session, room, answer
+
+    def test_leaving_the_layer_during_a_jump_gives_the_sound_back(self):
+        session, room, answer = self.slow_jump()
+        session.press("kb:escape", settle=False)
+        answer.set()
         self.assertTrue(session.settle())
         self.assertEqual(session.mode, "off")
         self.assertFalse(room.mute)
+
+    def test_nvda_ends_during_a_jump_only_after_the_sound_is_back(self):
+        """The thread went with NVDA after a second, and the room stayed silent (Astra, 31 December 2026)."""
+        session, room, answer = self.slow_jump()
+        threading.Timer(1.5, answer.set).start()
+        started = time.monotonic()
+        session.plugin.terminate()
+        self.assertFalse(room.mute)
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_nvda_does_not_wait_for_good_for_a_silent_room(self):
+        session, _room, _answer = self.slow_jump()
+        started = time.monotonic()
+        session.plugin.terminate()
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_jumps_pressed_while_a_speaker_does_not_answer_all_count(self):
+        """More than the queue holds: "Sonos is busy." for a held key (Fable, 31 December 2026)."""
+        session, room, answer = self.slow_jump()
+        before, said = room.playback.position, len(session.speech)
+        for _press in range(20):
+            session.press("kb:control+shift+rightArrow", settle=False)
+        answer.set()
+        self.assertTrue(session.settle())
+        self.assertEqual(session.speech[said:], [])
+        self.assertEqual(room.playback.position, min(room.playback.duration - 1, before + 210))
+
+    def test_music_started_elsewhere_after_a_jump_in_the_pause_is_not_muted_later(self):
+        session = self.layer()
+        session.select_room("Living Room")
+        room = session.household.find("Living Room")
+        room.playback.uri, room.playback.state = "x-file-cifs://nas/song.mp3", "PAUSED_PLAYBACK"
+        session.press("kb:control+shift+rightArrow")
+        room.playback.state = "PLAYING"
+        self.assertEqual(session.press("kb:space")[-1], "Pause")
+        session.count_calls()
+        self.assertEqual(session.press("kb:space")[-1], "Play")
+        self.assertNotIn("set mute", session.household.calls)
 
     def test_left_and_right_move_between_groups(self):
         session = self.layer()

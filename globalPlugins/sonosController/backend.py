@@ -40,6 +40,8 @@ class Controller:
         self.following = following
         #: The room and the file that was jumped in while it was paused.
         self.entering = None
+        #: The rooms muted for a jump just now.  The add-on waits for them as it ends.
+        self.muted = []
         self.rooms = []
 
     def refresh(self):
@@ -133,7 +135,7 @@ class Controller:
 
     def _seek(self, group, step):
         """Jump ``step`` seconds; rooms that would crackle are muted meanwhile, once for jumps in a row."""
-        player, hushed = group.coordinator, []
+        player = group.coordinator
         source = target = None
         try:
             while step:
@@ -149,10 +151,12 @@ class Controller:
                     return _("Seeking unavailable.")
                 if step > 0 and position >= duration - 1:
                     return ""  # Its end: a jump would only go back.
-                if not hushed and uri.lower().startswith(CRACKLING):
+                if not self.muted and uri.lower().startswith(CRACKLING):
                     if player.get_current_transport_info()["current_transport_state"] in PLAYING:
                         self.entering = None
-                        self._hush(group, hushed)
+                        self._hush(group)
+                        if self.muted:
+                            continue  # The music went on meanwhile, perhaps into the next song.
                     else:
                         self.entering = (player.uid, uri)
                 # A key held down repeats faster than a speaker jumps.
@@ -160,9 +164,9 @@ class Controller:
                 source, target = uri, max(0, min(duration - 1, position + step))
                 if not self._jump(player, target):
                     return _("Seeking unavailable.")
-                step = self._settle(player, uri, target if target < duration - 1 else None) if hushed else 0
+                step = self._settle(player, uri, target if target < duration - 1 else None) if self.muted else 0
         finally:
-            self._unhush(hushed)
+            self._unhush()
         # The jump is heard in the music; E says the position to whoever wants it.
         return ""
 
@@ -185,27 +189,27 @@ class Controller:
 
     def _resume(self, group):
         """Play after a jump made in the pause: the crackle comes only now."""
-        player, hushed, step = group.coordinator, [], 0
+        player = group.coordinator
         self.entering = None
         try:
-            self._hush(group, hushed)
+            self._hush(group)
             self.confirm(player, player.play, PLAYING)
-            step = self._settle(player)
+            # A jump that follows at once goes on in the same silence.
+            return self._seek(group, self._settle(player)) or _("Play")
         finally:
-            self._unhush(hushed)
-        if step:
-            self._seek(group, step)
-        return _("Play")
+            self._unhush()
 
-    def _hush(self, group, hushed):
-        """Mute the group's rooms, adding each to ``hushed``; one that is muted already stays so."""
+    def _hush(self, group):
+        """Mute the group's rooms; one that is muted already stays so, and is not unmuted after."""
         for room in self.members(group):
             try:
                 if not room.mute:
                     # Before the request: it may be carried out though the answer is lost.
-                    hushed.append(room)
+                    self.muted.append(room)
                     room.mute = True
             except Exception as error:
+                if not transient(error) and room in self.muted:
+                    self.muted.remove(room)  # It refused, so there is nothing to give back.
                 log.debug("%s was not muted for a jump: %r", room.player_name, error)
 
     def _settle(self, player, source="", target=None):
@@ -238,19 +242,20 @@ class Controller:
             time.sleep(0.03)
         return 0
 
-    def _unhush(self, rooms):
+    def _unhush(self):
         """Give the sound back, trying more than once: a room must not stay silent."""
         for attempt in range(3):
-            for room in list(rooms):
+            for room in list(self.muted):
                 try:
                     room.mute = False
-                    rooms.remove(room)
+                    self.muted.remove(room)
                 except Exception as error:
                     log.debug("%s was not unmuted after a jump: %r", room.player_name, error)
-            if not rooms:
+            if not self.muted:
                 return
             time.sleep(0.5)
-        raise RuntimeError(_("{room}, not responding").format(room=", ".join(r.player_name for r in rooms)))
+        silent, self.muted = self.muted, []
+        raise RuntimeError(_("{room}, not responding").format(room=", ".join(r.player_name for r in silent)))
 
     def execute(self, action):
         if action == "open":
@@ -339,6 +344,7 @@ class Controller:
             # where saying "Play" again would leave it starting.
             state = player.get_current_transport_info()["current_transport_state"]
             if state in PLAYING:
+                self.entering = None  # It was started elsewhere since that jump.
                 if "Pause" not in actions or self.converted(player):
                     if "Stop" not in actions:
                         return _("Pause and stop unavailable.")

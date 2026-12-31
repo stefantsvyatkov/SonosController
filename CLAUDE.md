@@ -237,14 +237,17 @@ the setting off, and turning it on again asks at the next file.
   clean; muted for the moment was the best. So `Controller._seek` mutes the group's rooms (not one that is muted already)
   until the music goes on at the new place and 0.2 seconds more, and tries three times to give the sound back. Only for files
   (`CRACKLING`): the owner has not complained about a music service. A jump made in the pause is muted when Space plays again
-  (`_resume`), since the crackle comes only then.
+  (`_resume`), since the crackle comes only then. The place is read again once the rooms are muted: a room that does not answer
+  takes three seconds, and the next song may have begun. The rooms muted just now are in `Controller.muted`; the add-on ends in
+  one second, but gives such a room three more, or it would stay silent after NVDA.
 - Measured on the same pair with recordings of an hour and a half (31 December 2026; MP3 with a constant and a changing
   bitrate, FLAC, WAV, M4A, Ogg, a normalized MP3): the speaker says TRANSITIONING within 0.1 seconds of a jump and PLAYING
   after half a second, as the music begins; Ogg and a place not fetched yet take 1 to 1.5 seconds. On a slow network it loads
   for 3 to 8 seconds, still says for up to a second that it plays at the old place, and may answer the jump late. `_settle` waits
   for both, 12 seconds at most, and ends at once when another command waits.
 - A key held down gives some thirty jumps a second, more than a speaker takes. Those waiting are added together into one
-  (`_followingJumps`), so each press counts and nothing goes on after the key is let go.
+  (`_followingJumps`), so each press counts and nothing goes on after the key is let go. The limit of eight waiting commands
+  (`MOST_WAITING`) is not for them.
 - An MP3 with a changing bitrate that does not say how long it is gets a wrong length from the speaker (37 minutes for 87),
   and its jumps go by that. Past that length a jump would land near the end of the file, so it is refused.
 
@@ -307,7 +310,7 @@ the setting off, and turning it on again asks at the next file.
 - The probe of a URL never reads a redirect's body and never sends a password saved in `.netrc`; an address with a user
   name or password is refused.
 - A changed setting is read back; if it cannot be, the new value is not said and the next key reads it again.
-- Requests run in a bounded background queue. Pending commands are discarded when the layer turns off; a request
+- Requests run in a background queue, eight waiting at most, jumps aside. Pending commands are discarded when the layer turns off; a request
   already sent cannot be recalled.
 - Volume is an integer 0-100; speakers truncate fractions. The add-on is disabled in secure mode.
 

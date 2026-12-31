@@ -66,6 +66,8 @@ SWITCH_WINDOW = ({"alt", "tab"}, {"alt", "shift", "tab"}, {"alt", "escape"}, {"a
 #: another room or setting.
 STEPS = ("up", "down", "pageUp", "pageDown",
          "settingsLeft", "settingsRight", "settingsPageUp", "settingsPageDown")
+#: How many commands may wait.  Jumps always may, since they become a single one.
+MOST_WAITING = 8
 
 
 def _saved():
@@ -108,7 +110,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.closed = False
         self.generation = 0
         self.mode = None
-        self.tasks = queue.Queue(maxsize=8)
+        self.tasks = queue.Queue()
         self.stop = threading.Event()
         self.dialogOpen = False
         self.returnUntil = 0.0
@@ -119,6 +121,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         self.library = Library()
         self.transferCancel = threading.Event()
         self.download = None
+        self.controller = None
         self.worker = None
         self._inputHookRegistered = False
         settings = _saved()
@@ -318,6 +321,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     controller = Controller(discovery, self.selected,
                                             lambda uid: wx.CallAfter(self._remember, uid),
                                             self._followingJumps)
+                    self.controller = controller
                 if action in ("menuFavoritesStart", "menuHistoryStart"):
                     menu = (Favorites if action == "menuFavoritesStart" else History)(controller, self.library)
                     message = menu.heading()
@@ -666,12 +670,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             return False
         if action in STEPS and self._waiting(action):
             return True
-        try:
-            self.tasks.put_nowait((self.generation, action))
-            return True
-        except queue.Full:
+        # A list, since a command may carry what cannot be looked up in a dictionary.
+        if self.tasks.qsize() >= MOST_WAITING and action not in list(SEEKS):
             self._say(_("Sonos is busy."))
             return False
+        self.tasks.put_nowait((self.generation, action))
+        return True
 
     def _waiting(self, action):
         with self.tasks.mutex:
@@ -1052,12 +1056,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                 log.exception("Could not unregister the Sonos input hook")
             self._inputHookRegistered = False
         self.clearGestureBindings()
-        # Make room for the sentinel so a waiting worker always wakes up.
         self._drain()
-        try:
-            self.tasks.put_nowait(None)
-        except queue.Full:
-            pass
+        self.tasks.put_nowait(None)  # A waiting worker always wakes up.
         ending = [threading.Thread(target=self.localFiles.close, name="SonosAudioShutdown", daemon=True),
                   threading.Thread(target=self.relay.close, name="SonosRelayShutdown", daemon=True)]
         for thread in ending:
@@ -1071,6 +1071,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         deadline = time.monotonic() + 1.0
         for thread in ending:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
+            if thread is self.worker and self.controller is not None and self.controller.muted:
+                # Except a room muted for a jump, which would stay silent: it
+                # waits for one late answer of the speaker.
+                thread.join(timeout=3.0)
             if thread.is_alive():
                 log.debug("%s is finishing in the background", thread.name)
         super().terminate()
