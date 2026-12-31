@@ -99,7 +99,9 @@ class Mp3(unittest.TestCase):
         self.assertEqual(next(parts), song[:20])
 
 
-REPORT = """[Parsed_ebur128_0 @ 0] Summary:
+REPORT = """Input #0, mp3, from 'song.mp3':
+  Duration: {length}, start: 0.000000, bitrate: 128 kb/s
+[Parsed_ebur128_0 @ 0] Summary:
 
   Integrated loudness:
     I:         {loudness} LUFS
@@ -125,6 +127,7 @@ class Tools:
         self.go = threading.Event()
         self.go.set()
         self.quick = ()
+        self.length = "00:03:20.05"
 
     def spawn(self, command, background, stdout, stderr):
         name = Path(command[command.index("-i") + 1]).stem
@@ -142,7 +145,7 @@ class Tools:
             if made:
                 Path(made).write_bytes(b"fLaC" + command[command.index("-af") + 1].split(",")[0].encode())
             loudness, peak = report
-            return None, REPORT.format(loudness=loudness, peak=peak).encode()
+            return None, REPORT.format(loudness=loudness, peak=peak, length=self.length).encode()
 
         process.communicate = communicate
         return process
@@ -176,6 +179,25 @@ class Measuring(LevelingTest):
         level = self.level(Tools(loud=(-9.0, 0.0), quiet=(-20.0, -8.0), silent=("-70.0", "-inf")))
         self.assertEqual([level.steps(self.file(name + ".mp3")) for name in ("loud", "quiet", "silent", "broken")],
                          [-5, 2, 0, 0])
+
+    def test_a_recording_measured_only_in_part_is_not_raised(self):
+        """What follows a quiet beginning may be loud."""
+        for length, wanted in (("00:14:59.90", [-5, 2]), ("00:15:00.00", [-5, 0]), ("01:30:00.00", [-5, 0]), ("N/A", [-5, 0])):
+            tools = Tools(loud=(-9.0, 0.0), quiet=(-20.0, -8.0))
+            tools.length = length
+            level = self.level(tools)
+            self.assertEqual([level.steps(self.file(name)) for name in ("loud.mp3", "quiet.mp3")], wanted, length)
+
+    def test_nothing_is_begun_after_closing(self):
+        tools = Tools(one=(-9.0, 0.0), two=(-9.0, 0.0), three=(-9.0, 0.0))
+        tools.go.clear()
+        level = self.level(tools)
+        songs = [level.start(self.file(name + ".mp3"), False) for name in ("one", "two", "three")]
+        level.close()
+        tools.go.set()
+        for song in songs:
+            self.assertTrue(song.done.wait(5))
+        self.assertLessEqual(len(tools.commands), leveling.AT_ONCE)
 
     def test_a_song_is_measured_once(self):
         tools = Tools(loud=(-9.0, 0.0))
@@ -244,9 +266,10 @@ class Measuring(LevelingTest):
         self.assertFalse(folder.exists())
 
     def test_what_a_sudden_end_left_is_removed_when_nobody_can_be_using_it(self):
-        old, new, other = (self.root / name for name in ("sonosController-old", "sonosController-new", "something"))
+        ours = self.root / "sonosController-normalized"
+        old, new, other = ours / "old", ours / "new", self.root / "sonosController-something"
         for folder in (old, new, other):
-            folder.mkdir()
+            folder.mkdir(parents=True)
         for folder in (old, other):
             os.utime(folder, (1, 1))
         with patch.object(leveling.tempfile, "gettempdir", return_value=str(self.root)):
@@ -281,11 +304,22 @@ class Sending(ServerTest):
         self.assertEqual(self.get(url), ("audio/mpeg", frame(145) * 20))
         self.assertEqual(self.get(url, "bytes=417-833"), ("audio/mpeg", frame(145)))
         self.assertEqual((self.root / "loud.mp3").read_bytes(), song)
-        # The rest of a song stays at the level it began with.
+        # A song stays at the level it was first sent with: the speaker asks for its start again and again.
         level.normalize = False
         self.assertEqual(self.get(url, "bytes=417-833"), ("audio/mpeg", frame(145)))
-        self.assertEqual(self.get(url), ("audio/mpeg", song))
-        self.assertEqual(self.get(url, "bytes=417-833"), ("audio/mpeg", frame(150)))
+        self.assertEqual(self.get(url), ("audio/mpeg", frame(145) * 20))
+
+    def test_a_song_first_sent_as_it_is_stays_so(self):
+        song = frame(150) * 20
+        tools = Tools(loud=(-9.0, 0.0))
+        level = self.level(tools)
+        _share, [(url, _mime)] = self.server(level, "loud.mp3", data=song)
+        tools.go.clear()
+        with patch.object(leveling, "WAIT_SECONDS", 0.1):
+            self.assertEqual(self.get(url)[1], song)
+        tools.go.set()
+        next(iter(level.songs.values())).done.wait(5)
+        self.assertEqual(self.get(url)[1], song)
 
     def test_anything_else_is_sent_as_a_flac(self):
         level = self.level(Tools(loud=(-9.0, 0.0)))
@@ -305,7 +339,18 @@ class Sending(ServerTest):
         tools.go.set()
         next(iter(level.songs.values())).done.wait(5)
         self.assertEqual(self.get(url, "bytes=1-3"), ("audio/flac", b"udi"))
-        self.assertEqual(self.get(url)[1], b"fLaCvolume=-7.00dB")
+        self.assertEqual(self.get(url)[1], b"audio")
+
+    def test_what_is_no_flac_is_tried_again(self):
+        """The speaker could not play it, so nothing of it was heard."""
+        tools = Tools(loud=(-9.0, 0.0))
+        level = self.level(tools)
+        _share, [(url, _mime)] = self.server(level, "loud.m4a")
+        tools.go.clear()
+        with patch.object(leveling, "WAIT_SECONDS", 0.1):
+            self.assertEqual(self.get(url), ("audio/mp4", b"audio"))
+        tools.go.set()
+        self.assertEqual(self.get(url), ("audio/flac", b"fLaCvolume=-7.00dB"))
 
     def test_a_song_is_not_finished_with_another_file(self):
         """Its later parts were asked for after the FLAC was gone and could not be made again."""
@@ -387,6 +432,27 @@ class FirstSong(ServerTest):
         self.addCleanup(tools.go.set)
         heard, kinds, _room = self.play(tools, "slow.m4a")
         self.assertEqual((heard, kinds), ("Playing slow", ["m4a"]))
+
+    def test_music_added_meanwhile_is_asked_about(self):
+        """The queue is filled a second time, seconds after the first."""
+        self.file("bad.m4a")
+        files = localfiles.LocalFiles(self.level(Tools()))
+        self.addCleanup(files.close)
+        room = Room("Living Room")
+        theirs = types.SimpleNamespace(resources=[types.SimpleNamespace(uri="x-file-cifs://nas/song.mp3")])
+        make_ready = files.make_ready
+
+        def add_theirs(*args):
+            room.queue = room.queue + [theirs]
+            return make_ready(*args)
+
+        files.make_ready = add_theirs
+        with self.assertRaises(localfiles.QueueInUse) as asked:
+            files.play(room, {"path": str(self.root)})
+        self.assertIn(theirs, room.queue)
+        files.make_ready = make_ready
+        self.assertEqual(files.play(room, {"path": str(self.root)}, agreed=asked.exception.state), "Playing bad")
+        self.assertNotIn(theirs, room.queue)
 
     def test_a_late_second_one_holds_up_the_first(self):
         """The speaker looks at it before it starts, and Play was not answered in time."""

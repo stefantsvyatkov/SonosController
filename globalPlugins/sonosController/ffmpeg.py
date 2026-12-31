@@ -29,7 +29,7 @@ from pathlib import Path
 from .i18n import _
 
 #: How long to wait for ``ffmpeg -version`` before giving up on a candidate.
-PROBE_TIMEOUT = 5
+PROBE_TIMEOUT = 10
 
 #: The encoder conversion needs, as FFmpeg's own build line names it.
 REQUIRED_ENCODER = "--enable-libmp3lame"
@@ -131,10 +131,16 @@ def usable(executable, run=None):
 
 
 def find(configured="", run=None):
-    """The path of a usable FFmpeg, or None."""
+    """The path of a usable FFmpeg, or None.
+
+    The downloaded copy was checked by its digest.  It is not asked again:
+    Windows sometimes holds a program up as it starts, and the add-on would
+    offer to download what is already there.
+    """
+    ours = downloaded()
     for path in candidates(configured):
         try:
-            if path.is_file() and usable(path, run):
+            if path.is_file() and (path == ours or usable(path, run)):
                 return path
         except OSError:
             continue

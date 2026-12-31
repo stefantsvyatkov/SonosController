@@ -654,10 +654,9 @@ class OptionalFFmpeg(EmulatorTest):
 class Normalizing(EmulatorTest):
     """Files from this computer, which FFmpeg has to measure (the owner's polls, 31 December 2026)."""
 
-    FILES = ("Normalizing the volume of computer files requires FFmpeg. Download it (114 MB)?\n\n"
-             "If you choose No, normalization will be turned off.")
+    FILES = "Download FFmpeg (114 MB) to normalize computer files?\n\nChoose No to turn this setting off."
     NEWER = ("A newer version of FFmpeg is available. Download it (114 MB)?\n\n"
-             "If you choose No, the current version will be used.")
+             "Choose No to keep the current version and skip this update.")
 
     def setUp(self):
         super().setUp()

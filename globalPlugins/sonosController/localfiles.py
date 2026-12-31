@@ -117,7 +117,7 @@ class Share:
         #: The same paths in the order the speaker plays them, as far as it is known.
         self.order = []
         self.requested = set()
-        #: How much the level of each MP3 is changed, as it was when its start was last sent.
+        #: How much the level of each MP3 is changed, decided when it is first sent.
         self.steps = {}
         #: Which file was sent for each that a FLAC is made of: the FLAC, or the file itself.
         self.sent = {}
@@ -192,14 +192,17 @@ class AudioServer:
         filename, mime, made = share.files[route]
         if not made:
             return filename, mime
-        # Decided as the song begins: its later parts must be of the same file.
-        begins = wanted.strip().startswith("bytes=0-")
+        # Decided once: a speaker asks for the start of a song again and again,
+        # and its parts must all be of one file.
         sent = share.sent.get(route)
-        if begins or sent is None or not os.path.isfile(sent):
+        if sent is None or not os.path.isfile(sent):
             converted = self.leveling.converted(filename)
-            if converted is None and not begins and sent not in (None, filename):
+            if converted is None and sent is not None and not wanted.strip().startswith("bytes=0-"):
                 raise FileNotFoundError(sent)
-            sent = share.sent[route] = converted or filename
+            sent = converted or filename
+            # Only a FLAC is played under this address: anything else is tried again.
+            if sent.lower().endswith(".flac"):
+                share.sent[route] = sent
         elif sent != filename:
             self.leveling.used(sent)
         return sent, MIME[os.path.splitext(sent)[1].lower()]
@@ -207,18 +210,17 @@ class AudioServer:
     def content(self, share, route, file, start, end):
         """The bytes of a file from ``start`` to ``end``, an MP3 at the level it is normalized to."""
         filename, mime, _made = share.files[route]
-        # One level for the whole song, also when the speaker asks for it in parts.
-        begins = start == 0 or route not in share.steps
-        if mime == "audio/mpeg" and (self.leveling.adjusts(filename) if begins else share.steps[route]):
+        # One level for the whole song, however often the speaker asks for its parts.
+        if mime == "audio/mpeg" and share.steps.get(route) != 0 and (
+                route in share.steps or self.leveling.adjusts(filename)):
             def steps():
-                if begins:
-                    share.steps[route] = self.leveling.steps(filename)
+                if route not in share.steps:
+                    share.steps.setdefault(route, self.leveling.steps(filename))
                 return share.steps[route]
 
             yield from adjusted(file, start, end, steps)
             return
-        if begins:
-            share.steps[route] = 0
+        share.steps[route] = 0
         file.seek(start)
         left = end - start + 1
         while left > 0:
@@ -394,12 +396,16 @@ class LocalFiles:
         share, items = prepared(True)
         if canceled():
             return ""
-        # Looked at last, so that nothing slow stands between this and the change.
-        state, ours = self.queue(player)
+
+        def check_queue():
+            """Looked at last, so that nothing slow stands between this and the change."""
+            state, ours = self.queue(player)
+            if not ours and state != agreed and not canceled():
+                raise QueueInUse(player, entry, state)
+
+        check_queue()
         if canceled():
             return ""
-        if not ours and state != agreed:
-            raise QueueInUse(player, entry, state)
         added = 0
         try:
             while True:
@@ -419,8 +425,11 @@ class LocalFiles:
                     return ""
                 if ready:
                     break
-                # FFmpeg did not manage the first one: the files go as they are.
+                # FFmpeg did not manage them: the files go as they are.
                 share, items = prepared(False)
+                check_queue()  # Somebody else may have added to it meanwhile.
+                if canceled():
+                    return ""
             try:
                 player.play_from_queue(0)
             except Exception as error:
@@ -438,6 +447,8 @@ class LocalFiles:
                 if attempt + 1 >= STOPPED_CHECKS and state not in PLAYING:
                     break
                 time.sleep(0.5)
+        except QueueInUse:
+            raise
         except Exception as error:
             blocked = added and not share.was_requested()
             failure = (_("Local playback failed. Check firewall access for NVDA. {count} files added to the queue.")

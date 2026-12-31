@@ -214,6 +214,19 @@ class Install(unittest.TestCase):
                 names = [p.as_posix() for p in ffmpeg.candidates()]
         self.assertEqual(names, [(self.target / "ffmpeg.exe").as_posix()])
 
+    def test_the_checked_download_is_not_asked_what_it_is(self):
+        """A slow start of Windows' made it look unusable, and it was offered for download again."""
+        self.target.mkdir(parents=True)
+        (self.target / "ffmpeg.exe").write_bytes(b"MZ")
+
+        def slow(*args, **kwargs):
+            raise ffmpeg.subprocess.TimeoutExpired("ffmpeg", 10)
+
+        with patch.object(ffmpeg, "folder", lambda: self.target), \
+                patch.object(ffmpeg.shutil, "which", return_value=None):
+            self.assertEqual(ffmpeg.find(run=slow), self.target / "ffmpeg.exe")
+            self.assertEqual(ffmpeg.find("D:/mine/ffmpeg.exe", run=slow), self.target / "ffmpeg.exe")
+
     def test_the_checked_download_comes_before_an_ffmpeg_on_path(self):
         self.target.mkdir(parents=True)
         (self.target / "ffmpeg.exe").write_bytes(b"MZ")

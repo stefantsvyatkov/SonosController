@@ -173,7 +173,8 @@ A new version reaches the user with an add-on update (the owner's poll, 31 Decem
 `SHA256` name the pinned one, `version.txt` beside the downloaded copy says what it is, and `outdated` compares them for
 that copy alone, never for the user's own FFmpeg. The next command that needs FFmpeg then asks. No keeps the older one
 and is remembered for that version (`ffmpegDeclined`), so it is asked once for each. The question comes before the
-add-on has started any FFmpeg in the session, so the copy is not in use when it is replaced.
+add-on has started any FFmpeg in the session, so the copy is not in use when it is replaced. The downloaded copy, checked
+by its digest, is not asked to identify itself: a slow start of Windows' would offer the same download again.
 
 The speaker is always tried directly first, and FFmpeg is looked for only after a refusal conversion can help with, on
 the worker thread and without holding a lock. Nothing is fetched until the user says yes: `NeedsFFmpeg`
@@ -202,8 +203,8 @@ files" in Control+P, on by default. Without FFmpeg the first file asks once; No 
 again asks at the next file.
 
 - `leveling.py` measures a song with FFmpeg's `ebur128` and aims at -16 LUFS. A quiet one is raised by 12 dB at most and
-  never so far that its loudest sample passes -1 dB. The files on the disk are never touched, and one that cannot be
-  measured is played as it is.
+  never so far that its loudest sample passes -1 dB. Only the first fifteen minutes are measured, so a longer recording is
+  never raised. The files on the disk are never touched, and one that cannot be measured is played as it is.
 - `mp3gain.py` changes an MP3 as it is sent: the `global_gain` of every frame, in steps of 1.5 dB, with the checksum put
   right. Nothing is encoded again and the size stays, so ranges and seeking work. A level the file itself names
   (iTunNORM, ReplayGain) is made unknown, since some speakers may follow it and the song would be changed twice.
@@ -211,8 +212,8 @@ again asks at the next file.
   others over 25 MB are played as they are, since the speaker would wait too long, and an MP3 over 100 MB too, since it is
   walked through from its start for every part asked for. The last eight a speaker asked for are kept, the folder goes
   when the add-on ends, and one left by a crash is removed after a day.
-- A song keeps the level, or the file, it began with, also when the speaker asks for its later parts: `Share.steps` and
-  `Share.sent`. When its FLAC is gone and cannot be made again, the rest is refused, never taken from the original.
+- A song keeps the level, or the file, it was first sent with until it is played from the add-on again, since the speaker
+  asks for its start several times: `Share.steps` and `Share.sent`. When its FLAC is gone and cannot be made again, the rest is refused, never taken from the original.
 - The first two songs, by the order the speaker really has in its queue, are ready before Play, and the next two are
   prepared while one plays (`AHEAD`). A speaker looks at the second one before it starts the first and answers Play only
   then: a slow second song once made Play time out, which the add-on called a failure. A late answer to Play is now

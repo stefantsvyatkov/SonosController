@@ -995,10 +995,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
             from .dialogs import DownloadDialog
             question = {
                 needed.STREAM: _("{problem}\n\nFFmpeg may be able to play this stream. Download FFmpeg ({size} MB)?"),
-                needed.FILES: _("Normalizing the volume of computer files requires FFmpeg. Download it ({size} MB)?\n\n"
-                                "If you choose No, normalization will be turned off."),
+                needed.FILES: _("Download FFmpeg ({size} MB) to normalize computer files?\n\n"
+                                "Choose No to turn this setting off."),
                 needed.NEWER: _("A newer version of FFmpeg is available. Download it ({size} MB)?\n\n"
-                                "If you choose No, the current version will be used."),
+                                "Choose No to keep the current version and skip this update."),
             }[needed.reason]
             if wx.MessageBox(question.format(problem=needed, size=ffmpeg.size_mb()),
                              _("Sonos Controller"), wx.YES_NO | wx.ICON_QUESTION, parent) != wx.YES:

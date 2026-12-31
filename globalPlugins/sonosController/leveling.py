@@ -194,6 +194,8 @@ class Leveling:
     def _work(self, song, file, convert, normalize):
         try:
             with self.gate:
+                if self.closed:
+                    return
                 if normalize:
                     if file not in self.measured:
                         self.measured[file] = self._measure(file[0])
@@ -236,7 +238,11 @@ class Leveling:
         peak = re.search(r"\bPeak:\s+(-?[\d.]+|-inf|nan) dBFS", summary)[1]
         if not loudness.lstrip("-")[0].isdigit() or not peak.lstrip("-")[0].isdigit():
             return 0.0  # Silence.
-        return change(float(loudness), float(peak))
+        gain = change(float(loudness), float(peak))
+        length = re.search(r"Duration: (\d+):(\d+):(\d+)", report)
+        whole = length and int(length[1]) * 3600 + int(length[2]) * 60 + int(length[3]) < MEASURED
+        # What follows a quiet beginning may be loud.
+        return gain if whole else min(gain, 0.0)
 
     def _convert(self, path, gain):
         with self.lock:
@@ -244,7 +250,8 @@ class Leveling:
                 raise RuntimeError("Leveling stopped.")
             if self.folder is None:
                 remove_leftovers()
-                self.folder = tempfile.mkdtemp(prefix="sonosController-")
+                parent().mkdir(exist_ok=True)
+                self.folder = tempfile.mkdtemp(dir=parent())
             folder = self.folder
         handle, target = tempfile.mkstemp(suffix=".flac", dir=folder)
         os.close(handle)
@@ -273,9 +280,14 @@ def _remove(path):
         return False
 
 
+def parent():
+    """The add-on's own temporary folder, with one in it for each NVDA that runs."""
+    return Path(tempfile.gettempdir()) / "sonosController-normalized"
+
+
 def remove_leftovers():
-    """Delete what an NVDA that ended suddenly left in the temporary folder."""
-    for folder in Path(tempfile.gettempdir()).glob("sonosController-*"):
+    """Delete the converted songs an NVDA that ended suddenly left behind."""
+    for folder in parent().glob("*"):
         try:
             # Another NVDA may be running with the add-on right now.
             left = time.time() - folder.stat().st_mtime > LEFT_SECONDS

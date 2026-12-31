@@ -639,7 +639,7 @@ def scenario_media(run):
         run.press_and_hear("right", r"^Living Room, ", "Right reaches Living Room")
     if play_file(run, r"C:\Windows\Media\Alarm01.wav"):
         if open_dialog(run, "enter", "Sonos Controller",
-                       r"(?s)Normalizing the volume of computer files requires FFmpeg.*turned off",
+                       r"(?s)Download FFmpeg \(\d+ MB\) to normalize computer files\?.*turn this setting off",
                        "without FFmpeg the first file asks about normalizing") and open_dialog(
                 run, "n", "Local audio", r"Replace the current queue in Living Room\?",
                 "No goes on, and a queue is replaced only after a question"):
