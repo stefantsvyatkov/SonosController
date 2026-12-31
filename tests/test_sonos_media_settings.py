@@ -8,7 +8,8 @@ from support import load
 
 media = load("media")
 describe, source_name, seconds = media.describe, media.source_name, media.seconds
-readable = load("util").readable
+util = load("util")
+readable = util.readable
 Settings = load("settings").Settings
 
 
@@ -91,7 +92,7 @@ class MediaTests(unittest.TestCase):
 
     def file_rooms(self, *muted, uri="http://192.168.0.2:4100/sonosController/a/song.mp3"):
         """A group playing a file; what happens to its rooms is written down in order."""
-        rooms, self.happened = [], []
+        rooms, self.happened, self.refusals = [], [], []
 
         def write(room, value):
             if self.refusals and value is False:
@@ -100,7 +101,6 @@ class MediaTests(unittest.TestCase):
             self.happened.append((room.player_name, value))
             room.is_muted = value
 
-        self.refusals = []
         cls = type("Room", (Player,), {"mute": property(lambda room: room.is_muted, write)})
         for name in ("Bath", "Den", "Hall")[:len(muted)]:
             room = cls(name.lower(), name)
@@ -109,55 +109,116 @@ class MediaTests(unittest.TestCase):
         Group(*rooms)
         self.happened.clear()
         first = rooms[0]
-        first.actions, first.state, self.position = "Play,Seek", "PLAYING", 60
-        first.get_current_track_info = lambda: {"uri": uri, "duration": "0:05:00",
-                                                "position": f"0:{self.position // 60:02}:{self.position % 60:02}"}
-        first.get_current_transport_info = lambda: {"current_transport_state": self.states.pop() if self.states else "PLAYING"}
-        self.states = []
+        first.actions, first.state = "Play,Seek", "PLAYING"
+        #: Where the speaker is, what it still says instead, and what it says of its state.
+        self.position, self.late, self.states, self.duration = 60, [], [], "0:05:00"
+        first.get_current_track_info = lambda: {"uri": uri, "duration": self.duration, "position": util.timestamp(
+            self.late.pop() if self.late else self.position)}
+        first.get_current_transport_info = lambda: {
+            "current_transport_state": self.states.pop() if self.states else first.state}
 
         def seek(position):
             self.happened.append(position)
-            minutes, seconds = position.split(":")[1:]
-            self.position = int(minutes) * 60 + int(seconds)
+            self.position = seconds(position)
 
         first.seek = seek
+        self.enterContext(patch.multiple(backend, HUSH=0.1, ENTERED=0.05))
         return backend.Controller(lambda **kw: rooms, selected=first.uid)
 
     def test_a_jump_in_a_file_is_muted_until_the_music_goes_on(self):
         """A speaker crackles as it enters an MP3 in the middle (the owner's ears, 31 December 2026)."""
         controller = self.file_rooms(False, True, False)
-        with patch.object(backend, "HUSH", 0.02):
-            self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(controller.execute("seekForward"), "")
         self.assertEqual(self.happened, [("Bath", True), ("Hall", True), "0:01:10", ("Bath", False), ("Hall", False)],
                          "a room muted by the user stays as it is")
 
     def test_only_files_are_muted_for_a_jump(self):
         for uri, wanted in (("x-file-cifs://nas/song.mp3", 3), ("x-sonos-http:song.mp4?sid=1", 1), ("", 1)):
-            with patch.object(backend, "HUSH", 0.02):
-                self.file_rooms(False, uri=uri).execute("seekBack")
+            self.file_rooms(False, uri=uri).execute("seekBack")
             self.assertEqual(len(self.happened), wanted, uri)
 
-    def test_jumps_in_a_row_are_muted_once(self):
+    def test_jumps_in_a_row_are_muted_once_and_added_together(self):
         controller = self.file_rooms(False)
-        waiting = ["seekBack", "seekForward", "seekForward"]
-        controller.following = lambda: waiting.pop() if waiting else None
-        with patch.object(backend, "HUSH", 0.02):
-            controller.execute("seekForward")
-        self.assertEqual(self.happened, [("Bath", True), "0:01:10", "0:01:20", "0:01:30", "0:01:20", ("Bath", False)])
+        waiting = [(0, False), (-10, False), (20, False), (0, False), (10, False)]
+        controller.following = lambda: waiting.pop() if waiting else (0, False)
+        controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), "0:01:20", "0:01:30", ("Bath", False)])
 
-    def test_it_waits_for_a_speaker_that_fetches_the_file_again(self):
+    def test_a_speaker_that_still_says_the_place_before_loses_no_jump(self):
         controller = self.file_rooms(False)
-        self.states = ["TRANSITIONING"] * 4
-        with patch.object(backend, "HUSH", 0.1):
+        waiting = [(10, False), (0, False)]
+        controller.following = lambda: waiting.pop() if waiting else (0, False)
+        with patch.object(self, "late", [60, 60]):
+            controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), "0:01:10", "0:01:20", ("Bath", False)])
+
+    def test_it_waits_for_a_speaker_that_loads_the_file_or_plays_on_before_the_jump(self):
+        for states, late in ((["TRANSITIONING"] * 8, []), ([], [61] * 8)):
+            controller = self.file_rooms(False)
+            # Read once before the jump: whether it plays, and where it is.
+            self.states, self.late = states + ["PLAYING"] * bool(states), late + [60] * bool(late)
             started = time.monotonic()
             controller.execute("seekForward")
-        self.assertGreater(time.monotonic() - started, 0.25)
-        self.assertEqual(self.states, [])
+            self.assertGreater(time.monotonic() - started, 0.25)
+            self.assertEqual(self.states + self.late, [])
+            self.assertEqual(self.happened[-1], ("Bath", False))
+
+    def test_it_does_not_wait_for_good_and_another_command_ends_it(self):
         controller = self.file_rooms(False)
-        self.states = ["TRANSITIONING"] * 1000
-        with patch.multiple(backend, HUSH=0.1, HUSH_LIMIT=0.2):
+        self.states = ["TRANSITIONING"] * 1000 + ["PLAYING"]
+        with patch.object(backend, "LOADING", 0.2):
             controller.execute("seekForward")
-        self.assertEqual(self.happened[-1], ("Bath", False), "it does not wait for good")
+        self.assertEqual(self.happened[-1], ("Bath", False))
+        controller = self.file_rooms(False)
+        self.states = ["TRANSITIONING"] * 1000 + ["PLAYING"]
+        controller.following = lambda: (0, True)
+        started = time.monotonic()
+        controller.execute("seekForward")
+        self.assertLess(time.monotonic() - started, 0.1)
+        self.assertEqual(self.happened[-1], ("Bath", False))
+
+    def test_a_jump_in_the_pause_is_muted_when_it_plays_again(self):
+        controller = self.file_rooms(False)
+        room = controller.discover()[0]
+        room.state = "PAUSED_PLAYBACK"
+        controller.execute("seekForward")
+        self.assertEqual(self.happened, ["0:01:10"], "nothing is heard in the pause")
+        room.play = lambda: (self.happened.append("play"), setattr(room, "state", "PLAYING"))
+        self.assertEqual(controller.execute("playPause"), "Play")
+        self.assertEqual(self.happened[1:], [("Bath", True), "play", ("Bath", False)])
+        room.state = "PAUSED_PLAYBACK"
+        self.assertEqual(controller.execute("playPause"), "Play")
+        self.assertEqual(self.happened[4:], ["play"], "once for each jump")
+
+    def test_past_the_length_a_speaker_says_nothing_jumps(self):
+        """An MP3 that does not say how long it is: 87 minutes were called 37, and Forward went back."""
+        controller = self.file_rooms(False)
+        self.duration, self.position = "0:00:30", 60
+        for action in ("seekForward", "seekBack"):
+            self.assertEqual(controller.execute(action), "Seeking unavailable.")
+        self.assertEqual(self.happened, [])
+
+    def test_forward_at_the_very_end_does_not_go_back(self):
+        controller = self.file_rooms(False)
+        for self.position in (299, 300, 301):
+            self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(self.happened, [])
+        self.position = 295
+        controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), "0:04:59", ("Bath", False)])
+
+    def test_a_late_answer_to_a_jump_is_checked_against_the_place(self):
+        controller = self.file_rooms(False)
+        room = controller.discover()[0]
+        seek = room.seek
+
+        def late(position):
+            seek(position)
+            raise TimeoutError
+
+        room.seek = late
+        self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(self.happened, [("Bath", True), "0:01:10", ("Bath", False)])
 
     def test_the_sound_comes_back_whatever_happens(self):
         controller = self.file_rooms(False)
@@ -165,18 +226,17 @@ class MediaTests(unittest.TestCase):
         def refuse(position):
             raise TimeoutError
 
-        seek, controller.discover()[0].seek = controller.discover()[0].seek, refuse
+        room = controller.discover()[0]
+        seek, room.seek = room.seek, refuse
         with self.assertRaises(TimeoutError):
             controller.execute("seekForward")
         self.assertEqual(self.happened, [("Bath", True), ("Bath", False)])
-        controller.discover()[0].seek = seek
+        room.seek = seek
         self.refusals = [1, 1]
-        with patch.object(backend, "HUSH", 0.02), patch.object(backend.time, "sleep"):
-            self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(controller.execute("seekForward"), "")
         self.assertEqual(self.happened[-1], ("Bath", False), "tried again until it worked")
         self.refusals = [1, 1, 1]
-        with patch.object(backend, "HUSH", 0.02), patch.object(backend.time, "sleep"), \
-                self.assertRaisesRegex(RuntimeError, "Bath, not responding"):
+        with self.assertRaisesRegex(RuntimeError, "Bath, not responding"):
             controller.execute("seekForward")
 
     def test_live_stream_never_seeks(self):

@@ -317,7 +317,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                                               lambda addresses: wx.CallAfter(self._rememberAddresses, addresses))
                     controller = Controller(discovery, self.selected,
                                             lambda uid: wx.CallAfter(self._remember, uid),
-                                            self._followingSeek, self.stop.is_set)
+                                            self._followingJumps)
                 if action in ("menuFavoritesStart", "menuHistoryStart"):
                     menu = (Favorites if action == "menuFavoritesStart" else History)(controller, self.library)
                     message = menu.heading()
@@ -677,13 +677,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
         with self.tasks.mutex:
             return bool(self.tasks.queue) and self.tasks.queue[-1] == (self.generation, action)
 
-    def _followingSeek(self):
-        """The next command when it is another jump, taken out of the queue; see ``Controller._seek``."""
+    def _followingJumps(self):
+        """Take the jumps waiting next out of the queue; see ``Controller._seek``."""
+        step = 0
         with self.tasks.mutex:
             waiting = self.tasks.queue
-            if waiting and waiting[0] in [(self.generation, action) for action in SEEKS]:
-                return waiting.popleft()[1]
-        return None
+            while waiting and waiting[0] in [(self.generation, action) for action in SEEKS]:
+                step += SEEKS[waiting.popleft()[1]]
+            return step, bool(waiting)
 
     def _drain(self):
         while True:

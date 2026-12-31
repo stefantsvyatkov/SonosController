@@ -20,20 +20,26 @@ REJECTED_CODES = ("701", "710", "711")
 SEEKS = {"seekBack": -10, "seekForward": 10}
 #: Files: a speaker enters them in the middle with a crackle, which is muted.
 CRACKLING = ("http:", "https:", "x-file-cifs:")
-#: How long the music plays on muted after a jump, and how long to wait for it.
+#: How long a jump is muted at least, and for how long once the music goes on.
 HUSH = 0.4
-HUSH_LIMIT = 3.0
+ENTERED = 0.2
+#: How long to wait for a speaker that loads the file, or still plays on before the jump.
+LOADING = 12.0
+LEAVING = 3.0
+#: How far from the place asked for a speaker may say it is.
+ARRIVED = 3
 
 
 class Controller:
     def __init__(self, discover, selected="", remember=lambda uid: None,
-                 following=lambda: None, ending=lambda: False):
-        """``following`` takes the next command when it is another jump; ``ending`` says that NVDA waits."""
+                 following=lambda: (0, False)):
+        """``following`` takes the jumps waiting next: their sum in seconds, and whether another command waits."""
         self.discover = discover
         self.selected = selected
         self.remember = remember
         self.following = following
-        self.ending = ending
+        #: The room and the file that was jumped in while it was paused.
+        self.entering = None
         self.rooms = []
 
     def refresh(self):
@@ -125,29 +131,71 @@ class Controller:
 
     # -- seeking ---------------------------------------------------------
 
-    def _seek(self, group, action):
-        """Jump in the track; rooms that would crackle are muted meanwhile, once for jumps in a row."""
+    def _seek(self, group, step):
+        """Jump ``step`` seconds; rooms that would crackle are muted meanwhile, once for jumps in a row."""
         player, hushed = group.coordinator, []
+        source = target = None
         try:
-            while action:
+            while step:
                 track = player.get_current_track_info()
+                uri = str(track.get("uri", ""))
                 position, duration = seconds(track.get("position")), seconds(track.get("duration"))
+                if target is not None and uri == source:
+                    position = target  # The speaker may still report the place before the last jump.
                 if (not {"Seek", "X_DLNA_SeekTime"}.intersection(self.transport_actions(player))
-                        or position is None or not duration):
+                        or position is None or not duration
+                        # An MP3 that does not say how long it is; a jump would land near its end.
+                        or position > duration + 2):
                     return _("Seeking unavailable.")
-                if not hushed and str(track.get("uri", "")).lower().startswith(CRACKLING):
-                    self._hush(group, hushed)
-                try:
-                    player.seek(position=timestamp(max(0, min(duration - 1, position + SEEKS[action]))))
-                except Exception as error:
-                    if str(getattr(error, "error_code", "")) in REJECTED_CODES:
-                        return _("Seeking unavailable.")
-                    raise
-                action = self._settle(player) if hushed else None
+                if step > 0 and position >= duration - 1:
+                    return ""  # Its end: a jump would only go back.
+                if not hushed and uri.lower().startswith(CRACKLING):
+                    if player.get_current_transport_info()["current_transport_state"] in PLAYING:
+                        self.entering = None
+                        self._hush(group, hushed)
+                    else:
+                        self.entering = (player.uid, uri)
+                # A key held down repeats faster than a speaker jumps.
+                step += self.following()[0]
+                source, target = uri, max(0, min(duration - 1, position + step))
+                if not self._jump(player, target):
+                    return _("Seeking unavailable.")
+                step = self._settle(player, uri, target if target < duration - 1 else None) if hushed else 0
         finally:
             self._unhush(hushed)
         # The jump is heard in the music; E says the position to whoever wants it.
         return ""
+
+    @staticmethod
+    def _jump(player, target):
+        """Ask the speaker to go to ``target``; False when it cannot now."""
+        try:
+            player.seek(position=timestamp(target))
+        except Exception as error:
+            if str(getattr(error, "error_code", "")) in REJECTED_CODES:
+                return False
+            if not transient(error):
+                raise
+            # A speaker waiting for the file answers late, and jumps all the same.
+            time.sleep(0.5)
+            position = seconds(player.get_current_track_info().get("position"))
+            if position is None or abs(position - target) > ARRIVED:
+                raise
+        return True
+
+    def _resume(self, group):
+        """Play after a jump made in the pause: the crackle comes only now."""
+        player, hushed, step = group.coordinator, [], 0
+        self.entering = None
+        try:
+            self._hush(group, hushed)
+            self.confirm(player, player.play, PLAYING)
+            step = self._settle(player)
+        finally:
+            self._unhush(hushed)
+        if step:
+            self._seek(group, step)
+        return _("Play")
 
     def _hush(self, group, hushed):
         """Mute the group's rooms, adding each to ``hushed``; one that is muted already stays so."""
@@ -160,22 +208,35 @@ class Controller:
             except Exception as error:
                 log.debug("%s was not muted for a jump: %r", room.player_name, error)
 
-    def _settle(self, player):
-        """Wait until the music has gone on after a jump, or for the next jump, which is returned."""
-        limit = time.monotonic() + HUSH_LIMIT
-        until = time.monotonic() + HUSH
-        while time.monotonic() < min(until, limit) and not self.ending():
-            action = self.following()
-            if action:
-                return action
+    def _settle(self, player, source="", target=None):
+        """Wait until the music has gone on at ``target``; returns the next jump, if one comes first.
+
+        Another command ends the wait: the sound comes back and it is its turn.
+        """
+        begun = time.monotonic()
+        until = begun + HUSH
+        while time.monotonic() < until:
+            step, other = self.following()
+            if step or other:
+                return step
+            limit = 0
             try:
                 if player.get_current_transport_info()["current_transport_state"] == "TRANSITIONING":
-                    until = time.monotonic() + HUSH
+                    limit = LOADING
+                elif target is not None:
+                    track = player.get_current_track_info()
+                    position = seconds(track.get("position"))
+                    if track.get("uri") == source and position is not None and abs(position - target) > ARRIVED:
+                        limit = LEAVING
             except Exception as error:
                 if not transient(error):
                     raise
-            time.sleep(0.05)
-        return None
+                limit = LOADING
+            now = time.monotonic()
+            if now < begun + limit:
+                until = max(until, now + ENTERED)
+            time.sleep(0.03)
+        return 0
 
     def _unhush(self, rooms):
         """Give the sound back, trying more than once: a room must not stay silent."""
@@ -225,7 +286,7 @@ class Controller:
                 return _("Track information cannot be copied.")
             return {"copy": " — ".join(v for v in (title, artist) if v)}
         if action in SEEKS:
-            return self._seek(group, action)
+            return self._seek(group, SEEKS[action])
         if action == "battery":
             reports = []
             unread = False
@@ -287,6 +348,8 @@ class Controller:
                 return _("Pause")
             if "Play" not in actions:
                 return _("Nothing to play. Select music in the Sonos app.")
+            if self.entering and self.entering == (player.uid, player.get_current_track_info().get("uri")):
+                return self._resume(group)
             self.confirm(player, player.play, PLAYING)
             return _("Play")
         if action in ("previous", "next"):

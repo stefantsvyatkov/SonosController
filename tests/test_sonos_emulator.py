@@ -74,8 +74,25 @@ class LayerBasics(EmulatorTest):
         self.assertTrue(session.settle())
         self.assertEqual(session.speech[said:], [])
         self.assertEqual(room.playback.position, before + 30)
-        self.assertEqual([call for call in session.household.calls if call in ("set mute", "Seek")],
-                         ["set mute", "Seek", "Seek", "Seek", "set mute"])
+        calls = [call for call in session.household.calls if call in ("set mute", "Seek")]
+        self.assertEqual((calls[0], calls[-1], calls.count("set mute")), ("set mute", "set mute", 2))
+        self.assertLess(calls.count("Seek"), 4)
+        self.assertFalse(room.mute)
+
+    def test_a_jump_key_held_down_is_never_too_much(self):
+        """It said "Sonos is busy." fifteen times in a second and a half (31 December 2026)."""
+        session = self.layer(latency=0.01)
+        session.select_room("Living Room")
+        room = session.household.find("Living Room")
+        room.playback.uri = "http://192.0.2.1:4100/sonosController/a/song.mp3"
+        room.playback.duration = 5400
+        before, said = room.playback.position, len(session.speech)
+        for _press in range(30):
+            session.press("kb:control+shift+rightArrow", settle=False)
+            time.sleep(0.033)
+        self.assertTrue(session.settle())
+        self.assertEqual(session.speech[said:], [])
+        self.assertEqual(room.playback.position, before + 300)
         self.assertFalse(room.mute)
 
     def test_leaving_the_layer_after_a_jump_gives_the_sound_back(self):

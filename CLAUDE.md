@@ -235,8 +235,18 @@ the setting off, and turning it on again asks at the next file.
   and asks for nothing. The owner listened to five ways on an Era 100 pair (31 December 2026): as it was and with Pause and Play
   around the jump it crackled; as FLAC there was a low click; the same MP3 laid out so that no frame leans on another seemed
   clean; muted for the moment was the best. So `Controller._seek` mutes the group's rooms (not one that is muted already)
-  until the music has gone on for 0.4 seconds, once for jumps pressed in a row, and tries three times to give the sound back.
-  Only for files (`CRACKLING`): the owner has not complained about a music service.
+  until the music goes on at the new place and 0.2 seconds more, and tries three times to give the sound back. Only for files
+  (`CRACKLING`): the owner has not complained about a music service. A jump made in the pause is muted when Space plays again
+  (`_resume`), since the crackle comes only then.
+- Measured on the same pair with recordings of an hour and a half (31 December 2026; MP3 with a constant and a changing
+  bitrate, FLAC, WAV, M4A, Ogg, a normalized MP3): the speaker says TRANSITIONING within 0.1 seconds of a jump and PLAYING
+  after half a second, as the music begins; Ogg and a place not fetched yet take 1 to 1.5 seconds. On a slow network it loads
+  for 3 to 8 seconds, still says for up to a second that it plays at the old place, and may answer the jump late. `_settle` waits
+  for both, 12 seconds at most, and ends at once when another command waits.
+- A key held down gives some thirty jumps a second, more than a speaker takes. Those waiting are added together into one
+  (`_followingJumps`), so each press counts and nothing goes on after the key is let go.
+- An MP3 with a changing bitrate that does not say how long it is gets a wrong length from the speaker (37 minutes for 87),
+  and its jumps go by that. Past that length a jump would land near the end of the file, so it is refused.
 
 ## Playback and discovery
 
