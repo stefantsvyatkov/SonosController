@@ -1,5 +1,8 @@
 """Seek guards, metadata fallbacks and immediate settings changes."""
+import time
 import unittest
+from unittest.mock import patch
+
 from test_sonos_backend import Player, Group, backend
 from support import load
 
@@ -85,6 +88,96 @@ class MediaTests(unittest.TestCase):
         p.actions = "Play"
         self.assertIn("unavailable", c.execute("seekForward"))
         self.assertEqual(len(positions), 2)
+
+    def file_rooms(self, *muted, uri="http://192.168.0.2:4100/sonosController/a/song.mp3"):
+        """A group playing a file; what happens to its rooms is written down in order."""
+        rooms, self.happened = [], []
+
+        def write(room, value):
+            if self.refusals and value is False:
+                self.refusals.pop()
+                raise TimeoutError
+            self.happened.append((room.player_name, value))
+            room.is_muted = value
+
+        self.refusals = []
+        cls = type("Room", (Player,), {"mute": property(lambda room: room.is_muted, write)})
+        for name in ("Bath", "Den", "Hall")[:len(muted)]:
+            room = cls(name.lower(), name)
+            room.is_muted = muted[len(rooms)]
+            rooms.append(room)
+        Group(*rooms)
+        self.happened.clear()
+        first = rooms[0]
+        first.actions, first.state, self.position = "Play,Seek", "PLAYING", 60
+        first.get_current_track_info = lambda: {"uri": uri, "duration": "0:05:00",
+                                                "position": f"0:{self.position // 60:02}:{self.position % 60:02}"}
+        first.get_current_transport_info = lambda: {"current_transport_state": self.states.pop() if self.states else "PLAYING"}
+        self.states = []
+
+        def seek(position):
+            self.happened.append(position)
+            minutes, seconds = position.split(":")[1:]
+            self.position = int(minutes) * 60 + int(seconds)
+
+        first.seek = seek
+        return backend.Controller(lambda **kw: rooms, selected=first.uid)
+
+    def test_a_jump_in_a_file_is_muted_until_the_music_goes_on(self):
+        """A speaker crackles as it enters an MP3 in the middle (the owner's ears, 31 December 2026)."""
+        controller = self.file_rooms(False, True, False)
+        with patch.object(backend, "HUSH", 0.02):
+            self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(self.happened, [("Bath", True), ("Hall", True), "0:01:10", ("Bath", False), ("Hall", False)],
+                         "a room muted by the user stays as it is")
+
+    def test_only_files_are_muted_for_a_jump(self):
+        for uri, wanted in (("x-file-cifs://nas/song.mp3", 3), ("x-sonos-http:song.mp4?sid=1", 1), ("", 1)):
+            with patch.object(backend, "HUSH", 0.02):
+                self.file_rooms(False, uri=uri).execute("seekBack")
+            self.assertEqual(len(self.happened), wanted, uri)
+
+    def test_jumps_in_a_row_are_muted_once(self):
+        controller = self.file_rooms(False)
+        waiting = ["seekBack", "seekForward", "seekForward"]
+        controller.following = lambda: waiting.pop() if waiting else None
+        with patch.object(backend, "HUSH", 0.02):
+            controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), "0:01:10", "0:01:20", "0:01:30", "0:01:20", ("Bath", False)])
+
+    def test_it_waits_for_a_speaker_that_fetches_the_file_again(self):
+        controller = self.file_rooms(False)
+        self.states = ["TRANSITIONING"] * 4
+        with patch.object(backend, "HUSH", 0.1):
+            started = time.monotonic()
+            controller.execute("seekForward")
+        self.assertGreater(time.monotonic() - started, 0.25)
+        self.assertEqual(self.states, [])
+        controller = self.file_rooms(False)
+        self.states = ["TRANSITIONING"] * 1000
+        with patch.multiple(backend, HUSH=0.1, HUSH_LIMIT=0.2):
+            controller.execute("seekForward")
+        self.assertEqual(self.happened[-1], ("Bath", False), "it does not wait for good")
+
+    def test_the_sound_comes_back_whatever_happens(self):
+        controller = self.file_rooms(False)
+
+        def refuse(position):
+            raise TimeoutError
+
+        seek, controller.discover()[0].seek = controller.discover()[0].seek, refuse
+        with self.assertRaises(TimeoutError):
+            controller.execute("seekForward")
+        self.assertEqual(self.happened, [("Bath", True), ("Bath", False)])
+        controller.discover()[0].seek = seek
+        self.refusals = [1, 1]
+        with patch.object(backend, "HUSH", 0.02), patch.object(backend.time, "sleep"):
+            self.assertEqual(controller.execute("seekForward"), "")
+        self.assertEqual(self.happened[-1], ("Bath", False), "tried again until it worked")
+        self.refusals = [1, 1, 1]
+        with patch.object(backend, "HUSH", 0.02), patch.object(backend.time, "sleep"), \
+                self.assertRaisesRegex(RuntimeError, "Bath, not responding"):
+            controller.execute("seekForward")
 
     def test_live_stream_never_seeks(self):
         p = Player("a", "Room")

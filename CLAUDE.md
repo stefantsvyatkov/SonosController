@@ -230,10 +230,13 @@ the setting off, and turning it on again asks at the next file.
   length, title and seeking, one runs into the next, and with Shuffle on the first song is the one prepared. A speaker
   asks for a file from its start several times, for its last 128 bytes, and for the next song a few seconds after the
   current one begins; the longest wait for a FLAC was 0.8 seconds.
-- The owner hears a short crackle as an MP3 goes on after seeking (31 December 2026). A decoder that enters an MP3 in the
-  middle lacks the data of the frames before: with FFmpeg's the first 30 to 80 ms come out wrong, the same with and without
-  normalizing, and a FLAC comes out right. A speaker mostly seeks in what it has already fetched and asks for nothing, so
-  nothing that is sent can help. That the speaker's own decoder does the same is likely, not measured.
+- A speaker crackles as it goes on after seeking in a file: an MP3 entered in the middle lacks the data of the frames before,
+  and with FFmpeg's decoder the first 30 to 80 ms come out wrong too. A speaker mostly seeks in what it has already fetched
+  and asks for nothing. The owner listened to five ways on an Era 100 pair (31 December 2026): as it was and with Pause and Play
+  around the jump it crackled; as FLAC there was a low click; the same MP3 laid out so that no frame leans on another seemed
+  clean; muted for the moment was the best. So `Controller._seek` mutes the group's rooms (not one that is muted already)
+  until the music has gone on for 0.4 seconds, once for jumps pressed in a row, and tries three times to give the sound back.
+  Only for files (`CRACKLING`): the owner has not complained about a music service.
 
 ## Playback and discovery
 

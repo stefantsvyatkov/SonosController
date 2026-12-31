@@ -16,7 +16,7 @@ import wx
 from logHandler import log
 from scriptHandler import script
 
-from .backend import Controller
+from .backend import SEEKS, Controller
 from .discovery import RoomDiscovery
 from .grouping import Grouping, break_up, member_ids, refresh
 from .i18n import _
@@ -316,7 +316,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
                     discovery = RoomDiscovery(soco, self.knownAddresses,
                                               lambda addresses: wx.CallAfter(self._rememberAddresses, addresses))
                     controller = Controller(discovery, self.selected,
-                                            lambda uid: wx.CallAfter(self._remember, uid))
+                                            lambda uid: wx.CallAfter(self._remember, uid),
+                                            self._followingSeek, self.stop.is_set)
                 if action in ("menuFavoritesStart", "menuHistoryStart"):
                     menu = (Favorites if action == "menuFavoritesStart" else History)(controller, self.library)
                     message = menu.heading()
@@ -675,6 +676,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
     def _waiting(self, action):
         with self.tasks.mutex:
             return bool(self.tasks.queue) and self.tasks.queue[-1] == (self.generation, action)
+
+    def _followingSeek(self):
+        """The next command when it is another jump, taken out of the queue; see ``Controller._seek``."""
+        with self.tasks.mutex:
+            waiting = self.tasks.queue
+            if waiting and waiting[0] in [(self.generation, action) for action in SEEKS]:
+                return waiting.popleft()[1]
+        return None
 
     def _drain(self):
         while True:

@@ -1,5 +1,6 @@
 """Local Sonos operations, called exclusively from the worker thread."""
 
+import logging
 import time
 
 from .i18n import _
@@ -7,18 +8,32 @@ from .media import describe, seconds, spoken
 from .serving import served_here
 from .util import PAGE_STEP, PLAYING, timestamp, transient
 
+log = logging.getLogger(__name__)
+
 #: How much each volume key changes the group volume.
 VOLUME_STEPS = {"up": 1, "down": -1, "pageUp": PAGE_STEP, "pageDown": -PAGE_STEP}
 
 #: Sonos returns these when a transport command does not apply right now.
 REJECTED_CODES = ("701", "710", "711")
 
+#: What moves in the current track, and by how many seconds.
+SEEKS = {"seekBack": -10, "seekForward": 10}
+#: Files: a speaker enters them in the middle with a crackle, which is muted.
+CRACKLING = ("http:", "https:", "x-file-cifs:")
+#: How long the music plays on muted after a jump, and how long to wait for it.
+HUSH = 0.4
+HUSH_LIMIT = 3.0
+
 
 class Controller:
-    def __init__(self, discover, selected="", remember=lambda uid: None):
+    def __init__(self, discover, selected="", remember=lambda uid: None,
+                 following=lambda: None, ending=lambda: False):
+        """``following`` takes the next command when it is another jump; ``ending`` says that NVDA waits."""
         self.discover = discover
         self.selected = selected
         self.remember = remember
+        self.following = following
+        self.ending = ending
         self.rooms = []
 
     def refresh(self):
@@ -108,6 +123,74 @@ class Controller:
                 parts.append(_("{room}, not responding").format(room=p.player_name))
         return "; ".join(parts) or self.label(group)
 
+    # -- seeking ---------------------------------------------------------
+
+    def _seek(self, group, action):
+        """Jump in the track; rooms that would crackle are muted meanwhile, once for jumps in a row."""
+        player, hushed = group.coordinator, []
+        try:
+            while action:
+                track = player.get_current_track_info()
+                position, duration = seconds(track.get("position")), seconds(track.get("duration"))
+                if (not {"Seek", "X_DLNA_SeekTime"}.intersection(self.transport_actions(player))
+                        or position is None or not duration):
+                    return _("Seeking unavailable.")
+                if not hushed and str(track.get("uri", "")).lower().startswith(CRACKLING):
+                    self._hush(group, hushed)
+                try:
+                    player.seek(position=timestamp(max(0, min(duration - 1, position + SEEKS[action]))))
+                except Exception as error:
+                    if str(getattr(error, "error_code", "")) in REJECTED_CODES:
+                        return _("Seeking unavailable.")
+                    raise
+                action = self._settle(player) if hushed else None
+        finally:
+            self._unhush(hushed)
+        # The jump is heard in the music; E says the position to whoever wants it.
+        return ""
+
+    def _hush(self, group, hushed):
+        """Mute the group's rooms, adding each to ``hushed``; one that is muted already stays so."""
+        for room in self.members(group):
+            try:
+                if not room.mute:
+                    # Before the request: it may be carried out though the answer is lost.
+                    hushed.append(room)
+                    room.mute = True
+            except Exception as error:
+                log.debug("%s was not muted for a jump: %r", room.player_name, error)
+
+    def _settle(self, player):
+        """Wait until the music has gone on after a jump, or for the next jump, which is returned."""
+        limit = time.monotonic() + HUSH_LIMIT
+        until = time.monotonic() + HUSH
+        while time.monotonic() < min(until, limit) and not self.ending():
+            action = self.following()
+            if action:
+                return action
+            try:
+                if player.get_current_transport_info()["current_transport_state"] == "TRANSITIONING":
+                    until = time.monotonic() + HUSH
+            except Exception as error:
+                if not transient(error):
+                    raise
+            time.sleep(0.05)
+        return None
+
+    def _unhush(self, rooms):
+        """Give the sound back, trying more than once: a room must not stay silent."""
+        for attempt in range(3):
+            for room in list(rooms):
+                try:
+                    room.mute = False
+                    rooms.remove(room)
+                except Exception as error:
+                    log.debug("%s was not unmuted after a jump: %r", room.player_name, error)
+            if not rooms:
+                return
+            time.sleep(0.5)
+        raise RuntimeError(_("{room}, not responding").format(room=", ".join(r.player_name for r in rooms)))
+
     def execute(self, action):
         if action == "open":
             self.refresh()
@@ -141,21 +224,8 @@ class Controller:
             if uri.startswith(("x-sonosapi-stream:", "x-sonosapi-radio:", "x-rincon-mp3radio:")) and not artist:
                 return _("Track information cannot be copied.")
             return {"copy": " — ".join(v for v in (title, artist) if v)}
-        if action in ("seekBack", "seekForward"):
-            track = player.get_current_track_info()
-            position, duration = seconds(track.get("position")), seconds(track.get("duration"))
-            if (not {"Seek", "X_DLNA_SeekTime"}.intersection(self.transport_actions(player))
-                    or position is None or not duration):
-                return _("Seeking unavailable.")
-            target = max(0, min(duration - 1, position + (10 if action == "seekForward" else -10)))
-            try:
-                player.seek(position=timestamp(target))
-            except Exception as error:
-                if str(getattr(error, "error_code", "")) in REJECTED_CODES:
-                    return _("Seeking unavailable.")
-                raise
-            # The jump is heard in the music; E says the position to whoever wants it.
-            return ""
+        if action in SEEKS:
+            return self._seek(group, action)
         if action == "battery":
             reports = []
             unread = False

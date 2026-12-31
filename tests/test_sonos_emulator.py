@@ -62,6 +62,32 @@ class LayerBasics(EmulatorTest):
         self.assertEqual(playback.position, before)
         self.assertEqual(session.mode, "layer")
 
+    def test_jumps_in_a_file_pressed_in_a_row_are_muted_once(self):
+        """A speaker crackles as it enters an MP3 in the middle (the owner's ears, 31 December 2026)."""
+        session = self.layer()
+        session.select_room("Living Room")
+        room = session.household.find("Living Room")
+        room.playback.uri = "http://192.0.2.1:4100/sonosController/a/song.mp3"
+        before, said = room.playback.position, len(session.speech)
+        session.count_calls()
+        session.press(*["kb:control+shift+rightArrow"] * 3, settle=False)
+        self.assertTrue(session.settle())
+        self.assertEqual(session.speech[said:], [])
+        self.assertEqual(room.playback.position, before + 30)
+        self.assertEqual([call for call in session.household.calls if call in ("set mute", "Seek")],
+                         ["set mute", "Seek", "Seek", "Seek", "set mute"])
+        self.assertFalse(room.mute)
+
+    def test_leaving_the_layer_after_a_jump_gives_the_sound_back(self):
+        session = self.layer()
+        session.select_room("Living Room")
+        room = session.household.find("Living Room")
+        room.playback.uri = "http://192.0.2.1:4100/sonosController/a/song.mp3"
+        session.press(*["kb:control+shift+rightArrow"] * 2, "kb:escape", settle=False)
+        self.assertTrue(session.settle())
+        self.assertEqual(session.mode, "off")
+        self.assertFalse(room.mute)
+
     def test_left_and_right_move_between_groups(self):
         session = self.layer()
         first = session.press("kb:rightArrow")[-1]
