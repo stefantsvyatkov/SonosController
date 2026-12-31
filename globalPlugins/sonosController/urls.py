@@ -155,6 +155,26 @@ def _at_home(address):
         return False  # The request itself says what is wrong with it.
 
 
+#: How long after an address could not be reached it is tried once more, in seconds.
+SECOND_TRY = 1.0
+
+
+def _unreachable(error):
+    """Whether nothing answered, which may be over a second later.
+
+    A computer or a router that was asleep needs a moment (the owner, 31
+    December 2026: a station failed once and played right after another one).
+    """
+    exceptions = vendors.requests().exceptions
+    while error is not None:
+        if isinstance(error, exceptions.SSLError):
+            return False
+        if isinstance(error, (exceptions.ConnectionError, exceptions.Timeout)):
+            return True
+        error = error.__cause__
+    return False
+
+
 def resolve_audio(url, get=None, canceled=lambda: False):
     if canceled():
         raise Canceled()
@@ -289,6 +309,13 @@ def resolve_audio(url, get=None, canceled=lambda: False):
             return AudioSource(address, "radio" if radio else "file", mime or FILE_MIME.get(extension, "audio/mpeg"), title)
 
     try:
+        try:
+            return resolve(url, 0, set())
+        except RuntimeError as error:
+            if not _unreachable(error) or canceled():
+                raise
+        time.sleep(SECOND_TRY)
+        budget[0] = 10
         return resolve(url, 0, set())
     finally:
         if owned is not None:

@@ -120,6 +120,49 @@ class RealRequests(unittest.TestCase):
         self.assertEqual(seen, [None])
 
 
+class SecondTry(unittest.TestCase):
+    """A computer or a router that was asleep: the first address failed, the same one played later."""
+
+    ADDRESS = "http://example.com/live.mp3"
+
+    def resolve(self, *answers):
+        """What comes of it, and how many requests were made."""
+        asked = []
+
+        def get(address, **kwargs):
+            asked.append(address)
+            answer = answers[min(len(asked), len(answers)) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch.object(urls.time, "sleep"):
+            try:
+                return urls.resolve_audio(self.ADDRESS, get=get).kind, len(asked)
+            except RuntimeError as error:
+                return str(error), len(asked)
+
+    def station(self):
+        response = unittest.mock.MagicMock(status_code=200, headers={"Content-Type": "audio/mpeg", "icy-name": "Rock"})
+        response.__enter__.return_value = response
+        return response
+
+    def test_what_did_not_answer_is_asked_once_more(self):
+        for error in (exceptions.ConnectTimeout("x"), exceptions.ConnectionError("x"), exceptions.ReadTimeout("x")):
+            with self.subTest(error=type(error).__name__):
+                self.assertEqual(self.resolve(error, self.station()), ("radio", 2))
+
+    def test_only_once_more(self):
+        self.assertEqual(self.resolve(exceptions.ConnectTimeout("x")), ("The audio URL timed out.", 2))
+
+    def test_an_answer_is_final(self):
+        refused = unittest.mock.MagicMock(status_code=404, headers={})
+        refused.__enter__.return_value = refused
+        self.assertEqual(self.resolve(refused), ("The audio URL was not found.", 1))
+        self.assertEqual(self.resolve(exceptions.SSLError("x")),
+                         ("Could not establish a secure connection to the station.", 1))
+
+
 class LegacyTls(unittest.TestCase):
     def test_a_handshake_failure_is_retried_with_a_wider_cipher_list(self):
         attempts = []
